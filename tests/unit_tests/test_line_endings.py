@@ -1,6 +1,7 @@
 """Older versions of text whose lines do not all end in a plain "\\n"."""
 
 import importlib
+import re
 
 import pytest
 
@@ -84,3 +85,32 @@ def test_a_crlf_delta_without_its_final_newline_reads_right(old, new):
 
     assert early.checkout("1.0") == old
     assert early.verify()
+
+
+def test_a_commit_on_top_of_an_early_history_keeps_the_last_newline():
+    meta = "date @d@;\nauthor @u@;\nlog @m@;\n"
+    # What 0.2.6 stored for "a\r\nb\r\n", then "a\r\nb\r\r\n".
+    rcs = SimpleRCS(f"ver @1.0@;\n{meta}delta @d3 1\n@;\n\nver @1.1@;\n{meta}text @a\r\nb\r\r\n@;\n\n")
+    rcs.commit("a\r\nb\r\n", author="u", log="m")
+
+    assert rcs.checkout("1.0") == "a\r\nb\r\n"
+
+
+@pytest.mark.parametrize(
+    ("versions", "deltas"),
+    [
+        (["a\nb\n", "a\r\nb\r\n", "a\nB\n"], [b"", b"d2 1\na2 1\nb\r\n"]),
+        (["a\r\nb\r\n", "a\nb\n", "a\r\nB\r\n"], [b"", b"d2 1\na2 1\nb\n"]),
+    ],
+    ids=["LF saved as CRLF once", "CRLF saved as LF once"],
+)
+def test_the_hash_tells_endings_that_a_delta_left_out(versions, deltas):
+    """0.2.6 took lines for equal when only their endings differed."""
+    rcs = SimpleRCS()
+    for text in versions:
+        rcs.commit(text, author="u", log="m")
+    stored = iter(deltas)
+    released = SimpleRCS(re.sub(rb"delta @[^@]*@;", lambda _: b"delta @" + next(stored) + b"@;", rcs.get_bytes()))
+
+    assert [released.checkout(f"1.{i}") for i in range(3)] == versions
+    assert released.verify()

@@ -1237,11 +1237,7 @@ class SimpleRCS:
 
         lines = _split_lines(current_data)
         self._apply_text_delta(lines, delta_text)
-        result = "".join(lines)
-        # Enforce EOL policy
-        if result and not result.endswith("\n"):
-            result += "\n"
-        return result
+        return "".join(lines)
 
     def _apply_text_delta(self, lines: list[str], delta_text: str | bytes) -> None:  # noqa: C901
         """Applies an RCS-style reverse delta in place to `lines`, split with _split_lines()."""
@@ -1324,6 +1320,31 @@ class SimpleRCS:
                 # Delete `count` lines starting AT line `idx` (List index `idx-1`)
                 start_pos = idx - 1
                 del lines[start_pos : start_pos + cmd["count"]]
+
+        # Enforce EOL policy
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+
+    def _block_hash(self, block: dict, text: str | bytes) -> str:
+        """The hash `block` has if `text` is what it was committed with."""
+        return codec.calculate_block_hash(
+            {**block, "text": text},
+            prev_hash=block.get("prev_hash"),
+            hash_algo=self._hash_algo,
+            encoding=self.encoding,
+        )
+
+    def _with_stored_endings(self, block: dict, text: str | bytes) -> str | bytes:
+        """`text`, or the same lines all in "\\n" or all in "\\r\\n" if the hash says so.
+
+        Up to 0.2.6 a line whose ending alone changed was left out of the delta.
+        A v1 block has no hash to tell by.
+        """
+        if isinstance(text, bytes) or not block.get("hash"):
+            return text
+        lf = text.replace("\r\n", "\n")
+        candidates = (text, lf, lf.replace("\n", "\r\n"))
+        return next((c for c in candidates if self._block_hash(block, c) == block["hash"]), text)
 
     @staticmethod
     def _lines_for_deltas(text: str | bytes) -> list[str] | None:
@@ -1860,7 +1881,7 @@ class SimpleRCS:
 
             # Check if this is our target version
             if prev_block["ver"] == ver_num:
-                return "".join(lines) if lines is not None else curr_content
+                return self._with_stored_endings(prev_block, "".join(lines) if lines is not None else curr_content)
 
             curr_block = prev_block  # Move to the previous block
 
@@ -2341,6 +2362,9 @@ class SimpleRCS:
             calculated_hash = codec.calculate_block_hash(
                 block_data_for_hash, prev_hash=stored_prev_hash, hash_algo=self._hash_algo, encoding=self.encoding
             )
+            if calculated_hash != stored_hash:
+                # Not kept in curr_text: checkout() does not walk on from it either.
+                calculated_hash = self._block_hash(curr_block, self._with_stored_endings(curr_block, curr_text))
 
             if calculated_hash != stored_hash:
                 logger.error(f"calc hash = {calculated_hash} ,stored hash = {stored_hash}")
