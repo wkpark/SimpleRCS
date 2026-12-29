@@ -232,12 +232,18 @@ class MyersSequenceMatcher:
 
             if self._ses(a, aoff + ms.u, n - ms.u, b, boff + ms.v, m - ms.v, ses_results, si_ref, buf) == -1:
                 return -1
-        elif m > n:
-            self._edit(ses_results, si_ref, DIFF_INSERT, boff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, n)
         else:
-            self._edit(ses_results, si_ref, DIFF_DELETE, aoff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff + 1, m)
+            # One line inserted or deleted, not necessarily the first one.
+            same = 0
+            while same < n and same < m and a[aoff + same] == b[boff + same]:
+                same += 1
+            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, same)
+            if m > n:
+                self._edit(ses_results, si_ref, DIFF_INSERT, boff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same, n - same)
+            else:
+                self._edit(ses_results, si_ref, DIFF_DELETE, aoff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same + 1, m - same)
         return d
 
     def _diff(self, a, aoff, n, b, boff, m, ses_results, sn_output):
@@ -481,12 +487,18 @@ class MyersStreamSequenceMatcher:
             self._edit(ses_results, si_ref, DIFF_MATCH, aoff + ms.x, match_len)
             if self._ses(a, aoff + ms.u, n - ms.u, b, boff + ms.v, m - ms.v, ses_results, si_ref, buf) == -1:
                 return -1
-        elif m > n:
-            self._edit(ses_results, si_ref, DIFF_INSERT, boff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, n)
         else:
-            self._edit(ses_results, si_ref, DIFF_DELETE, aoff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff + 1, m)
+            # One line inserted or deleted, not necessarily the first one.
+            same = 0
+            while same < n and same < m and a[aoff + same] == b[boff + same]:
+                same += 1
+            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, same)
+            if m > n:
+                self._edit(ses_results, si_ref, DIFF_INSERT, boff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same, n - same)
+            else:
+                self._edit(ses_results, si_ref, DIFF_DELETE, aoff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same + 1, m - same)
         return d
 
     def _diff(self, a, aoff, n, b, boff, m, ses_results, sn_output):
