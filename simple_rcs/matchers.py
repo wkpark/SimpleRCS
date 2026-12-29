@@ -60,10 +60,8 @@ class _MyersStreamAdapter:
     StreamSequenceMatcher takes streams and also serves the line ranges the
     caller needs to emit. This holds the lines so both halves are available.
 
-    Newlines are stripped for comparison (the Myers matchers hash whole
-    elements, so a line and the same line with a trailing newline would not
-    match) but kept in what get_lines_from_stream returns, matching
-    StreamSequenceMatcher's keepends=True behaviour.
+    Lines are compared with their terminators, so "a\\r\\n" and "a\\n" differ,
+    as they do for StreamSequenceMatcher.
     """
 
     def __init__(self, matcher_cls, a_stream: BinaryIO, b_stream: BinaryIO) -> None:
@@ -71,10 +69,7 @@ class _MyersStreamAdapter:
         b_stream.seek(0)
         self._a_lines = a_stream.read().splitlines(keepends=True)
         self._b_lines = b_stream.read().splitlines(keepends=True)
-        self._matcher = matcher_cls(
-            a=[line.rstrip(b"\r\n") for line in self._a_lines],
-            b=[line.rstrip(b"\r\n") for line in self._b_lines],
-        )
+        self._matcher = matcher_cls(a=self._a_lines, b=self._b_lines)
 
     def get_opcodes(self) -> list[tuple[str, int, int, int, int]]:
         return list(self._matcher.get_opcodes())

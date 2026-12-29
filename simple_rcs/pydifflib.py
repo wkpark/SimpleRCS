@@ -60,19 +60,18 @@ class StreamSequenceMatcher:
             if not chunk:
                 break
 
-            offset_list.append(start_offset)
+            # readline() stops only at "\n"; a lone "\r" ends a line too, as in get_lines_from_stream().
+            for piece in [chunk] if self.chunk_size else chunk.splitlines(keepends=True):
+                offset_list.append(start_offset)
+                start_offset += len(piece)
 
-            content_to_hash = chunk
-            if not self.chunk_size:  # Line-based mode
-                content_to_hash = chunk.rstrip(b"\r\n")
+                chunk_hash = zlib.crc32(piece) & 0xFFFFFFFF
+                hash_list.append(chunk_hash)
 
-            chunk_hash = zlib.crc32(content_to_hash) & 0xFFFFFFFF
-            hash_list.append(chunk_hash)
+                if hash_map is not None:
+                    hash_map[chunk_hash].append(chunk_idx)
 
-            if hash_map is not None:
-                hash_map[chunk_hash].append(chunk_idx)
-
-            chunk_idx += 1
+                chunk_idx += 1
 
     def _read_range(self, stream: BinaryIO, offsets: list, start_idx: int, end_idx: int) -> bytes:
         """Reads a range of chunks/lines from the stream."""

@@ -49,6 +49,17 @@ def _with_trailing_newline(content: str | bytes) -> str | bytes:
     return content
 
 
+def _split_lines(text: str) -> list[str]:
+    """Lines as the matchers number them: ended by "\\n", "\\r\\n" or "\\r", as in
+    bytes.splitlines(). str.splitlines() also breaks at "\\x0c", "\\u2028" and the
+    like, and the line numbers in a delta would then point at other lines."""
+    return io.StringIO(text, newline="").readlines()
+
+
+def _terminated(line: str) -> str:
+    return line if line.endswith(("\n", "\r")) else line + "\n"
+
+
 class SimpleRCSCorruptionError(ValueError):
     """Raised when historical block data cannot be reconstructed because a
     delta payload is corrupted (bad base64/base85, truncated BSDIFF patch,
@@ -1166,7 +1177,7 @@ class SimpleRCS:
             # add_idx = xbeg + xlen - 1
 
             if xlen > 0:
-                output.append(del_cmd)
+                output.append(f"{del_cmd}\n")
 
             if ylen > 0:
                 if xlen > 0:
@@ -1175,7 +1186,7 @@ class SimpleRCS:
                     add_idx = i1  # If insert only (xlen=0), append after i1 (which is xbeg-1)
 
                 add_cmd = f"a{add_idx} {ylen}"
-                output.append(add_cmd)
+                output.append(f"{add_cmd}\n")
 
                 # Get actual lines from B (old_text)
                 # 'matcher' has b_stream as old_stream.
@@ -1188,13 +1199,10 @@ class SimpleRCS:
 
                 lines_b = matcher.get_lines_from_stream("b", j1, j2)
                 for line in lines_b:
-                    output.append(line.decode(self.encoding).rstrip("\n"))
+                    # With its own terminator, or "a\r" would come back as "a\r\n".
+                    output.append(_terminated(line.decode(self.encoding)))
 
-        # Every line newline-terminated. Joining without the final "\n" made a
-        # payload that ends in a blank line ("a1 1", "") serialize as "a1 1\n",
-        # byte-identical to the command with no payload at all, and the blank
-        # line was lost on checkout.
-        return "\n".join(output) + "\n" if output else ""
+        return "".join(output)
 
     def _apply_reverse_delta(self, current_data: str | bytes, delta_text: str | bytes) -> str | bytes:  # noqa: C901
         """
@@ -1224,7 +1232,7 @@ class SimpleRCS:
             # Should be string for RCS patch
             current_data = current_data.decode(self.encoding)
 
-        lines = current_data.splitlines(keepends=True)
+        lines = _split_lines(current_data)
         self._apply_text_delta(lines, delta_text)
         result = "".join(lines)
         # Enforce EOL policy
@@ -1233,14 +1241,14 @@ class SimpleRCS:
         return result
 
     def _apply_text_delta(self, lines: list[str], delta_text: str | bytes) -> None:  # noqa: C901
-        """Applies an RCS-style reverse delta in place to `lines`, split with keepends=True."""
+        """Applies an RCS-style reverse delta in place to `lines`, split with _split_lines()."""
         # Ensure delta_text is str for RCS processing
         if isinstance(delta_text, bytes):
             delta_text = delta_text.decode(self.encoding)
 
         commands = []
 
-        script_lines = delta_text.splitlines()
+        script_lines = _split_lines(delta_text)
         i = 0
         while i < len(script_lines):
             header = script_lines[i]
@@ -1264,10 +1272,10 @@ class SimpleRCS:
                 # Read payload lines for 'a' command
                 for _ in range(count):
                     if i < len(script_lines):
-                        payload.append(script_lines[i] + "\n")  # Restore newline
+                        payload.append(_terminated(script_lines[i]))
                         i += 1
                 if len(payload) == count - 1:
-                    # A delta written before the terminator fix above. That
+                    # A delta from before every payload line was terminated. That
                     # encoder joined the script with "\n" and no trailing one,
                     # so a payload whose last line was blank serialized
                     # identically to one line shorter -- and it could only ever
@@ -1318,12 +1326,11 @@ class SimpleRCS:
 
         Only when every line ends in "\\n": joining and re-splitting such a list is
         the identity, so applying deltas to it gives what _apply_reverse_delta gives
-        step by step. Bytes and other line breaks (a lone "\\r", "\\u2028", ...)
-        keep the step-by-step path.
+        step by step. Bytes and a lone "\\r" keep the step-by-step path.
         """
         if not isinstance(text, str):
             return None
-        lines = text.splitlines(keepends=True)
+        lines = _split_lines(text)
         return lines if all(line.endswith("\n") for line in lines) else None
 
     def _rewrite_head(self, payload: bytes) -> None:
@@ -1957,7 +1964,7 @@ class SimpleRCS:
         if isinstance(head_text, bytes):
             return []
 
-        head_lines = head_text.splitlines(keepends=True)
+        head_lines = _split_lines(head_text)
 
         # 1. Initialize tracker
         # Each item: {'head_index': int|None, 'blame': dict}
@@ -2036,7 +2043,7 @@ class SimpleRCS:
                             final_blame[item["head_index"]] = prev_commit
                 break
 
-            script_lines = delta.splitlines()
+            script_lines = _split_lines(delta)
 
             commands = []
             i = 0

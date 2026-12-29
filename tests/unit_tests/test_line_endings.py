@@ -1,0 +1,70 @@
+"""Older versions of text whose lines do not all end in a plain "\\n"."""
+
+import importlib
+
+import pytest
+
+from simple_rcs import matchers
+from simple_rcs.simple_rcs import SimpleRCS
+
+
+@pytest.fixture(params=matchers.available_backends())
+def backend(request, monkeypatch):
+    monkeypatch.setenv(matchers.ENV_VAR, request.param)
+    importlib.reload(matchers)
+    yield request.param
+    monkeypatch.undo()
+    importlib.reload(matchers)
+
+
+# What str.splitlines() breaks at and bytes.splitlines() does not.
+ONLY_STR_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [
+        *(
+            [f"a{char}b\nc\nd\n", f"a{char}B\nc\nd\n", f"a{char}B\nc\nD\n", "c\n", f"x{char}\n"]
+            for char in ONLY_STR_BREAKS
+        ),
+        ["a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n", "a\r\n\r\nc\r\n", "c\r\n"],
+        ["a\nb\n", "a\r\nb\r\n", "a\nb\r\n", "a\nb\n"],  # only the endings change
+        ["a\rb\nc\nd\n", "a\rb\nc\nD\n", "A\rb\nc\nD\n", "c\n"],
+        ["a\rb\rc\r\n", "a\rB\rc\r\n", "a\r\r\n", "\n"],
+    ],
+    ids=ascii,
+)
+def test_every_version_comes_back(backend, versions):
+    rcs = SimpleRCS()
+    for text in versions:
+        rcs.commit(text, author="u", log="m")
+
+    assert [rcs.checkout(f"1.{i}") for i in range(len(versions))] == versions
+    assert rcs.verify()
+
+
+def test_blame_counts_lines_as_the_delta_does(backend):
+    rcs = SimpleRCS()
+    rcs.commit("a\u2028b\nc\nd\n", author="u", log="m")
+    rcs.commit("a\u2028b\nc\nD\n", author="u", log="m")
+
+    assert [(line["line"], line["ver"]) for line in rcs.blame()] == [("a\u2028b", "1.0"), ("c", "1.0"), ("D", "1.1")]
+
+
+@pytest.mark.parametrize(
+    ("head", "delta", "older"),
+    [
+        ("a\r\nB\r\n", "d2 1\na2 1\nb\r\n", "a\r\nb\r\n"),
+        ("a\u2028b\nC\n", "d2 1\na2 1\nc\n", "a\u2028b\nc\n"),
+        ("a\rb\nC\n", "d3 1\na3 1\nc\n", "a\rb\nc\n"),  # a lone "\r" has always counted as a line
+    ],
+    ids=["CRLF", "U+2028", "lone CR"],
+)
+def test_a_history_written_before_the_fix_reads_right(head, delta, older):
+    """The deltas 0.2.6 wrote were good; reading them was not."""
+    rcs = SimpleRCS(
+        f"ver @1.0@;\ndate @2026-01-01T00:00:00@;\nauthor @u@;\nlog @a@;\ndelta @{delta}@;\n\n"
+        f"ver @1.1@;\ndate @2026-01-01T00:00:01@;\nauthor @u@;\nlog @b@;\ntext @{head}@;\n\n"
+    )
+    assert rcs.checkout("1.0") == older
