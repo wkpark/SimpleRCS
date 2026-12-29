@@ -1335,15 +1335,18 @@ class SimpleRCS:
         )
 
     def _with_stored_endings(self, block: dict, text: str | bytes) -> str | bytes:
-        """`text`, or the same lines all in "\\n" or all in "\\r\\n" if the hash says so.
+        """`text`, or the same lines with the endings the hash was taken over.
 
-        Up to 0.2.6 a line whose ending alone changed was left out of the delta.
-        A v1 block has no hash to tell by.
+        Up to 0.2.6 a delta left out lines whose ending alone changed. Text with one
+        kind of ending is then all "\\n", all "\\r\\n", or "\\r\\n" with the "\\n" that
+        commit() adds at the end. Full text lost nothing: if its hash differs, it was
+        changed. Mixed endings stay as read, and so does v1, which has no hash.
         """
-        if isinstance(text, bytes) or not block.get("hash"):
+        if isinstance(text, bytes) or not block.get("hash") or not block.get("is_delta"):
             return text
         lf = text.replace("\r\n", "\n")
-        candidates = (text, lf, lf.replace("\n", "\r\n"))
+        crlf = lf.replace("\n", "\r\n")
+        candidates = (text, lf, crlf, crlf.removesuffix("\r\n") + "\n")
         return next((c for c in candidates if self._block_hash(block, c) == block["hash"]), text)
 
     @staticmethod

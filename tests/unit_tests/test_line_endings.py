@@ -102,8 +102,9 @@ def test_a_commit_on_top_of_an_early_history_keeps_the_last_newline():
     [
         (["a\nb\n", "a\r\nb\r\n", "a\nB\n"], [b"", b"d2 1\na2 1\nb\r\n"]),
         (["a\r\nb\r\n", "a\nb\n", "a\r\nB\r\n"], [b"", b"d2 1\na2 1\nb\n"]),
+        (["a\r\nb\n", "a\r\nb\r\nc\n"], [b"d3 1\n"]),  # commit() ended "a\r\nb" with "\n"
     ],
-    ids=["LF saved as CRLF once", "CRLF saved as LF once"],
+    ids=["LF saved as CRLF once", "CRLF saved as LF once", "CRLF without a final newline"],
 )
 def test_the_hash_tells_endings_that_a_delta_left_out(versions, deltas):
     """0.2.6 took lines for equal when only their endings differed."""
@@ -113,8 +114,23 @@ def test_the_hash_tells_endings_that_a_delta_left_out(versions, deltas):
     stored = iter(deltas)
     released = SimpleRCS(re.sub(rb"delta @[^@]*@;", lambda _: b"delta @" + next(stored) + b"@;", rcs.get_bytes()))
 
-    assert [released.checkout(f"1.{i}") for i in range(3)] == versions
+    assert [released.checkout(f"1.{i}") for i in range(len(versions))] == versions
     assert released.verify()
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_verify_reports_a_full_text_whose_endings_were_changed(snapshot):
+    """As git does to a history file under `text=auto`. A full text has nothing left out to look for."""
+    rcs = SimpleRCS()
+    rcs.commit("a\r\nb\r\n", author="u", log="m")
+    rcs.commit("a\r\nB\r\n", author="u", log="m", snapshot=snapshot)
+    data = rcs.get_bytes()
+    full = b"text @a\r\nb\r\n@;" if snapshot else b"text @a\r\nB\r\n@;"
+    assert data.count(full) == 1
+
+    changed = SimpleRCS(data.replace(full, full.replace(b"\r\n", b"\n")))
+
+    assert not changed.verify()
 
 
 def test_lines_that_differ_only_in_their_ending_are_replaced(backend):
