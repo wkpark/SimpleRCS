@@ -22,6 +22,7 @@ hashes cover the logical full content rather than the stored representation, so
 histories stay verifiable across a backend change.
 """
 
+import itertools
 import logging
 import os
 from collections.abc import Callable
@@ -60,10 +61,9 @@ class _MyersStreamAdapter:
     StreamSequenceMatcher takes streams and also serves the line ranges the
     caller needs to emit. This holds the lines so both halves are available.
 
-    Newlines are stripped for comparison (the Myers matchers hash whole
-    elements, so a line and the same line with a trailing newline would not
-    match) but kept in what get_lines_from_stream returns, matching
-    StreamSequenceMatcher's keepends=True behaviour.
+    Lines are aligned without their terminators, and those that differ only
+    there are then reported as replaced. Aligning whole lines would take a Myers
+    matcher quadratic time on a file converted from "\\n" to "\\r\\n".
     """
 
     def __init__(self, matcher_cls, a_stream: BinaryIO, b_stream: BinaryIO) -> None:
@@ -77,7 +77,17 @@ class _MyersStreamAdapter:
         )
 
     def get_opcodes(self) -> list[tuple[str, int, int, int, int]]:
-        return list(self._matcher.get_opcodes())
+        opcodes = []
+        for tag, i1, i2, j1, j2 in self._matcher.get_opcodes():
+            if tag != "equal" or self._a_lines[i1:i2] == self._b_lines[j1:j2]:
+                opcodes.append((tag, i1, i2, j1, j2))
+                continue
+            pairs = zip(self._a_lines[i1:i2], self._b_lines[j1:j2], strict=True)
+            for same, run in itertools.groupby(a == b for a, b in pairs):
+                size = len(list(run))
+                opcodes.append(("equal" if same else "replace", i1, i1 + size, j1, j1 + size))
+                i1, j1 = i1 + size, j1 + size
+        return opcodes
 
     def get_lines_from_stream(self, stream_type: str, start_index: int, end_index: int) -> list[bytes]:
         lines = self._a_lines if stream_type == "a" else self._b_lines
