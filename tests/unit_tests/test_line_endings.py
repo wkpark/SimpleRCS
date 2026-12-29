@@ -32,6 +32,7 @@ ONLY_STR_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u
         ["a\nb\n", "a\r\nb\r\n", "a\nb\r\n", "a\nb\n"],  # only the endings change
         ["a\rb\nc\nd\n", "a\rb\nc\nD\n", "A\rb\nc\nD\n", "c\n"],
         ["a\rb\rc\r\n", "a\rB\rc\r\n", "a\r\r\n", "\n"],
+        ["a\rb\n", "b\n", "a\r\rb\n", "c\n"],  # a delta whose last line ends in a lone "\r"
     ],
     ids=ascii,
 )
@@ -68,3 +69,18 @@ def test_a_history_written_before_the_fix_reads_right(head, delta, older):
         f"ver @1.1@;\ndate @2026-01-01T00:00:01@;\nauthor @u@;\nlog @b@;\ntext @{head}@;\n\n"
     )
     assert rcs.checkout("1.0") == older
+
+
+@pytest.mark.parametrize(("old", "new"), [("a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"), ("a\r\nb\r\n", "a\r\nB\r\n")])
+def test_a_crlf_delta_without_its_final_newline_reads_right(old, new):
+    """0.1.0 and 0.2.0 left out the last "\\n" of a delta, so "b\\r\\n" is on disk as "b\\r"."""
+    rcs = SimpleRCS()
+    rcs.commit(old, author="u", log="m")
+    rcs.commit(new, author="u", log="m")
+    data = rcs.get_bytes()
+    assert data.count(b"b\r\n@;") == 1
+
+    early = SimpleRCS(data.replace(b"b\r\n@;", b"b\r@;"))
+
+    assert early.checkout("1.0") == old
+    assert early.verify()

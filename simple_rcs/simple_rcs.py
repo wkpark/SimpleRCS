@@ -1202,6 +1202,9 @@ class SimpleRCS:
                     # With its own terminator, or "a\r" would come back as "a\r\n".
                     output.append(_terminated(line.decode(self.encoding)))
 
+        if output and output[-1].endswith("\r"):
+            # A blank command, which readers skip: only an early release's delta ends in "\r".
+            output.append(" \n")
         return "".join(output)
 
     def _apply_reverse_delta(self, current_data: str | bytes, delta_text: str | bytes) -> str | bytes:  # noqa: C901
@@ -1245,6 +1248,8 @@ class SimpleRCS:
         # Ensure delta_text is str for RCS processing
         if isinstance(delta_text, bytes):
             delta_text = delta_text.decode(self.encoding)
+        if delta_text.endswith("\r"):
+            delta_text += "\n"  # early releases left out the last "\n", here of a "\r\n"
 
         commands = []
 
