@@ -1,6 +1,7 @@
 """Older versions of text whose lines do not all end in a plain "\\n"."""
 
 import importlib
+import io
 import re
 
 import pytest
@@ -114,3 +115,15 @@ def test_the_hash_tells_endings_that_a_delta_left_out(versions, deltas):
 
     assert [released.checkout(f"1.{i}") for i in range(3)] == versions
     assert released.verify()
+
+
+def test_lines_that_differ_only_in_their_ending_are_replaced(backend):
+    lines = [b"line %d\n" % i for i in range(3000)]
+    text = b"".join(lines)
+
+    opcodes = list(matchers.new_matcher(io.BytesIO(text), io.BytesIO(text.replace(b"\n", b"\r\n"))).get_opcodes())
+    mixed = b"".join(lines[:10] + [lines[10].replace(b"\n", b"\r\n")] + lines[11:])
+    one = list(matchers.new_matcher(io.BytesIO(text), io.BytesIO(mixed)).get_opcodes())
+
+    assert opcodes == [("replace", 0, 3000, 0, 3000)]
+    assert one == [("equal", 0, 10, 0, 10), ("replace", 10, 11, 10, 11), ("equal", 11, 3000, 11, 3000)]
