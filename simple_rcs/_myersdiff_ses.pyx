@@ -188,7 +188,7 @@ cdef class MyersSequenceMatcher:
             si_ref[0] += 1
 
     cdef int _ses(self, list a, int aoff, int n, list b, int boff, int m, list ses_results, list si_ref, int[:] buf):
-        cdef int d, match_len
+        cdef int d, match_len, same
         cdef object ms
         if n == 0:
             self._edit(ses_results, si_ref, DIFF_INSERT, boff, m)
@@ -208,12 +208,18 @@ cdef class MyersSequenceMatcher:
 
             if self._ses(a, aoff + ms[2], n - ms[2], b, boff + ms[3], m - ms[3], ses_results, si_ref, buf) == -1:
                 return -1
-        elif m > n:
-            self._edit(ses_results, si_ref, DIFF_INSERT, boff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, n)
         else:
-            self._edit(ses_results, si_ref, DIFF_DELETE, aoff, 1)
-            self._edit(ses_results, si_ref, DIFF_MATCH, aoff + 1, m)
+            # One line inserted or deleted, not necessarily the first one.
+            same = 0
+            while same < n and same < m and a[aoff + same] == b[boff + same]:
+                same += 1
+            self._edit(ses_results, si_ref, DIFF_MATCH, aoff, same)
+            if m > n:
+                self._edit(ses_results, si_ref, DIFF_INSERT, boff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same, n - same)
+            else:
+                self._edit(ses_results, si_ref, DIFF_DELETE, aoff + same, 1)
+                self._edit(ses_results, si_ref, DIFF_MATCH, aoff + same + 1, m - same)
         return d
 
     cdef int _diff(self, list a, int aoff, int n, list b, int boff, int m, list ses_results, list si_ref):

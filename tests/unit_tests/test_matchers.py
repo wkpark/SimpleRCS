@@ -1,10 +1,11 @@
 import importlib
 import io
+import itertools
 import sys
 
 import pytest
 
-from simple_rcs import matchers
+from simple_rcs import matchers, myersdiff_ses
 from simple_rcs.simple_rcs import SimpleRCS
 
 REVISIONS = [
@@ -133,3 +134,29 @@ def test_in_memory_commit_uses_the_active_backend():
     rcs.commit("a\nc\n", author="t", log="v2")
     assert rcs.checkout("1.0") == "a\nb\n"
     assert rcs.checkout("1.1") == "a\nc\n"
+
+
+SHORT_INPUTS = ["".join(p) for size in range(5) for p in itertools.product("abc", repeat=size)]
+
+
+@pytest.mark.parametrize("name", matchers.KNOWN_BACKENDS)
+def test_opcodes_turn_one_input_into_the_other(name):
+    """Every pair of up to four lines out of three: `equal` means equal, and nothing is skipped."""
+    if name not in matchers.available_backends():
+        pytest.skip(f"{name} is not compiled")
+    factory = matchers._load(name)
+    for a, b in itertools.product(SHORT_INPUTS, repeat=2):
+        streams = (io.BytesIO("".join(f"{line}\n" for line in text).encode()) for text in (a, b))
+        i = j = 0
+        for tag, i1, i2, j1, j2 in factory(*streams).get_opcodes():
+            assert (i1, j1) == (i, j), (a, b)
+            assert tag != "equal" or a[i1:i2] == b[j1:j2], (a, b)
+            i, j = i2, j2
+        assert (i, j) == (len(a), len(b)), (a, b)
+
+
+def test_the_stream_twin_of_the_ses_matcher_agrees_with_it():
+    for a, b in itertools.product(SHORT_INPUTS, repeat=2):
+        streams = (io.BytesIO("".join(f"{line}\n" for line in text).encode()) for text in (a, b))
+        opcodes = list(myersdiff_ses.MyersStreamSequenceMatcher(*streams).get_opcodes())
+        assert opcodes == list(myersdiff_ses.MyersSequenceMatcher(a=a, b=b).get_opcodes()), (a, b)
