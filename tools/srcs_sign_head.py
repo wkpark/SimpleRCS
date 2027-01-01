@@ -10,6 +10,9 @@ from simple_rcs.simple_rcs_gpg import gpg_sign_callback
 
 
 def main():
+    # Not the system encoding, which on Windows may have no way to write the text.
+    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+
     parser = argparse.ArgumentParser(description="Add GPG signatures to the HEAD of a SimpleRCS file.")
     parser.add_argument("file_path", help="Path to the .srcs file")
     parser.add_argument("-s", "--signer", action="append", type=str,

@@ -10,6 +10,9 @@ from simple_rcs.simple_rcs_gpg import gpg_sign_callback
 
 
 def main() -> None:
+    # Not the system encoding, which on Windows may have no way to write the text.
+    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+
     parser = argparse.ArgumentParser(description="Commit content to SimpleRCS with GPG signing.")
 
     # Changed: content_file is now the primary argument
