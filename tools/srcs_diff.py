@@ -170,12 +170,16 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    # Windows would write "\r\n", and git apply rejects a binary patch with those.
+    sys.stdout.reconfigure(newline="")
+
     # Naming a driver or a pattern is only ever meant as "label the hunks that
     # way", so it would be a trap to have it silently do nothing without -p.
     show_funcnames = (args.show_function_line or args.funcname_regex is not None
                       or args.funcname_driver is not None)
 
     target_path = Path(args.content_file)
+    shown_path = target_path.as_posix()  # a patch separates with "/" on Windows too
     rcs_path = resolve_rcs_path(target_path, args.rcs_file, args.srcs_dir)
 
     if not rcs_path.exists():
@@ -198,11 +202,11 @@ def main() -> None:
     try:
         if ver_a_num:
             content_a = rcs.checkout(ver_a_num)
-            label_a = f"a/{target_path} (v{ver_a_num})"
+            label_a = f"a/{shown_path} (v{ver_a_num})"
         else:
             content_a = rcs.checkout() # HEAD
             head_ver = rcs.head_info['ver'] if rcs.head_info else "NEW"
-            label_a = f"a/{target_path} (HEAD v{head_ver})"
+            label_a = f"a/{shown_path} (HEAD v{head_ver})"
     except ValueError as e:
         print(f"Error fetching version A: {e}")
         sys.exit(1)
@@ -211,19 +215,19 @@ def main() -> None:
     try:
         if ver_b_num:
             content_b = rcs.checkout(ver_b_num)
-            label_b = f"b/{target_path} (v{ver_b_num})"
+            label_b = f"b/{shown_path} (v{ver_b_num})"
         elif ver_a_num:
             if not target_path.exists():
                  print(f"Error: Working file '{target_path}' not found.")
                  sys.exit(1)
             content_b = target_path.read_bytes()
-            label_b = f"b/{target_path} (Working Copy)"
+            label_b = f"b/{shown_path} (Working Copy)"
         else:
             if not target_path.exists():
                  print(f"Error: Working file '{target_path}' not found.")
                  sys.exit(1)
             content_b = target_path.read_bytes()
-            label_b = f"b/{target_path} (Working Copy)"
+            label_b = f"b/{shown_path} (Working Copy)"
     except ValueError as e:
         print(f"Error fetching version B: {e}")
         sys.exit(1)
@@ -249,7 +253,7 @@ def main() -> None:
                 # Path as the caller wrote it, so `git apply` resolves it the
                 # same way from the same directory; an absolute one cannot
                 # appear in a patch, so fall back to the bare name.
-                patch_path = str(target_path) if not target_path.is_absolute() else target_path.name
+                patch_path = shown_path if not target_path.is_absolute() else target_path.name
                 # Line by line: a literal block restates the whole file, so
                 # building the patch as one string would hold several copies of
                 # it at once. stdout is buffered, so this is not more syscalls.
