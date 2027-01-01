@@ -14,7 +14,6 @@ the rename leaves the original untouched.
 import hashlib
 import io
 import os
-import resource
 import signal
 import stat
 import tempfile
@@ -30,6 +29,7 @@ FIXED_DATE = "2026-01-01T00:00:00"
 @contextmanager
 def _max_file_size(limit: int):
     """Cap file size for the enclosed block, without dying on SIGXFSZ."""
+    resource = pytest.importorskip("resource")  # Unix only
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
     if hard != resource.RLIM_INFINITY and limit > hard:
         pytest.skip("RLIMIT_FSIZE hard limit is already below the test's limit")
@@ -164,7 +164,7 @@ def test_committing_through_a_symlink_updates_the_store_it_points_at(tmp_path):
 
     rcs = SimpleRCS(str(store))
     rcs.commit(VERSIONS[0], author="tester", log="v0", date=FIXED_DATE)
-    rcs.stream.flush()
+    rcs.stream.close()  # Windows does not replace a file that is open elsewhere
     alias.symlink_to(store)
 
     through_alias = SimpleRCS(str(alias))
@@ -227,6 +227,19 @@ def test_the_head_cache_cannot_serve_a_stale_block_after_a_same_size_rewrite(tmp
     assert rcs.head_info["log"] == "vX"
 
 
+def test_a_second_commit_works_without_fchmod(tmp_path, monkeypatch):
+    """Windows has no os.fchmod before Python 3.13."""
+    monkeypatch.delattr(os, "fchmod", raising=False)
+    path = tmp_path / "windows.rcs"
+
+    _build(path, VERSIONS[:2])
+
+    reopened = SimpleRCS(str(path))
+    assert reopened.checkout("1.0") == VERSIONS[0]
+    assert reopened.checkout() == VERSIONS[1]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps only the read-only bit")
 def test_the_replacement_file_keeps_the_original_permissions(tmp_path):
     """os.replace installs a new inode, and mkstemp's is 0600."""
     path = tmp_path / "modes.rcs"

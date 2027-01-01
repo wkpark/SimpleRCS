@@ -1480,7 +1480,8 @@ class SimpleRCS:
             try:
                 # mkstemp creates 0600. Carry over what the real file has instead,
                 # since os.replace installs a new inode and the old mode with it.
-                os.fchmod(tmp_fd, stat.S_IMODE(os.fstat(self.stream.fileno()).st_mode))
+                # By path: Windows has no os.fchmod before Python 3.13.
+                os.chmod(tmp_name, stat.S_IMODE(os.fstat(self.stream.fileno()).st_mode))
                 self._copy_prefix(tmp_fd, start)
                 self._write_all(tmp_fd, payload)
                 if self._durable:
