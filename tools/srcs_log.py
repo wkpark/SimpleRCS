@@ -69,6 +69,9 @@ def print_log_entry(entry: dict, rcs: SimpleRCS, show_signature: bool = False) -
     print("") # Separator
 
 def main():
+    # Not the system encoding, which on Windows may have no way to write the text.
+    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+
     parser = argparse.ArgumentParser(description="Show commit logs of a SimpleRCS file.")
     parser.add_argument("file_path", help="Path to the .srcs file")
     parser.add_argument("-n", "--limit", type=int, help="Limit number of commits to show")

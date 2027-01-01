@@ -27,6 +27,9 @@ def resolve_rcs_path(target_path: Path, explicit_rcs_path: str | None = None, sr
 
 
 def main():
+    # Not the system encoding, which on Windows may have no way to write the text.
+    sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape")
+
     parser = argparse.ArgumentParser(description="Annotate each line of HEAD with the revision that last modified it.")
     parser.add_argument("content_file", help="Path to the tracked file (or the .srcs file itself)")
     parser.add_argument("rcs_file", nargs='?', help="Optional explicit path to the .srcs file")
