@@ -61,3 +61,26 @@ def test_a_name_that_is_not_utf8_comes_out_as_it_is(tmp_path, tool):
     )
 
     assert b"\xff.txt" in result.stdout, result.stderr.decode()
+
+
+def test_a_signer_name_is_read_as_utf8(history):
+    """gpg lists keys in UTF-8 but warns in the system encoding."""
+    SimpleRCS(str(history / STORE)).sign_head([lambda message: ("KEYID", "sig")])
+    listing = f"pub:u:\nuid:u{':' * 8}홍길동 José <a@example.com>:\n".encode()
+    (history / "gpg.py").write_text(
+        f"import sys; sys.stdout.buffer.write({listing!r}); sys.stderr.buffer.write({'경고'.encode('cp949')!r})"
+    )
+    launcher, prefix = ("gpg.cmd", "@") if os.name == "nt" else ("gpg.sh", "#!/bin/sh\n")
+    gpg = history / launcher
+    gpg.write_text(f'{prefix}"{sys.executable}" gpg.py\n')
+    gpg.chmod(0o755)
+    # Off Windows, an ASCII system encoding: the C locale without Python's UTF-8 overrides.
+    ascii_locale = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+
+    result = subprocess.run(
+        [sys.executable, str(TOOLS / "srcs_log.py"), STORE],
+        cwd=history, capture_output=True, env={**os.environ, **ascii_locale, "SRCS_GPGSIGN_PATH": str(gpg)},
+    )
+
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert 'Signer: "홍길동 José <a@example.com>"' in result.stdout.decode("utf-8")

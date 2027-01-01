@@ -27,7 +27,8 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
         res = subprocess.run(
             [gpg_cmd, "--list-keys", "--with-colons", key_id],
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # of --with-colons, always
+            errors="replace",  # for stderr, which is in the system encoding
             check=True,
         )
 
@@ -99,7 +100,8 @@ def get_default_signer_id() -> str:
         res = subprocess.run(
             [gpg_cmd, "--list-secret-keys", "--with-colons"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",  # of --with-colons, always
+            errors="replace",  # for stderr, which is in the system encoding
             check=True,
         )
         for line in res.stdout.splitlines():
