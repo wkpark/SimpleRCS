@@ -74,9 +74,9 @@ Updated from the original design comparison (see [PR #2](https://github.com/wkpa
 | Complexity | Low (single class, no object graph) | Medium (custom grammar) | High (complex object model) | Low (SQL) |
 
 **Note on the diff engine:** `commit()` picks its text-diff backend at import
-time. When the Cython Myers matchers were compiled — which happens
-automatically on install if a C toolchain is available — they are used, giving
-a shortest edit script. Otherwise it falls back to `StreamSequenceMatcher`, a
+time. The wheels on PyPI bring the Cython Myers matchers compiled, and an install
+from source compiles them if a C toolchain is available. They are used when
+present, giving a shortest edit script. Otherwise it falls back to `StreamSequenceMatcher`, a
 greedy O(N) hash-matching algorithm that favors speed over minimal edit
 distance. Either way the install succeeds and histories stay compatible: block
 hashes cover logical content, not the stored delta bytes.
@@ -216,9 +216,9 @@ Apache License 2.0 — see [LICENSE](LICENSE).
 | 복잡도 | 낮음(단일 클래스, 객체 그래프 없음) | 중간(전용 문법) | 높음(복잡한 객체 모델) | 낮음(SQL) |
 
 **Diff 엔진 관련 참고:** `commit()`은 import 시점에 텍스트 diff
-백엔드를 결정한다. Cython Myers 매처가 컴파일된 경우 — C 툴체인이
-있는 환경에서는 설치 시 자동으로 빌드된다 — 그걸 사용해 최단 편집
-스크립트를 얻고, 없으면 `StreamSequenceMatcher`(최소 편집 거리보다 속도를
+백엔드를 결정한다. PyPI의 wheel에는 컴파일된 Cython Myers
+매처가 들어 있고, 소스에서 설치할 때는 C 툴체인이 있으면 자동으로
+빌드된다. 매처가 있으면 그걸 사용해 최단 편집 스크립트를 얻고, 없으면 `StreamSequenceMatcher`(최소 편집 거리보다 속도를
 우선하는 그리디 O(N) 해시 매칭)로 폴백한다. 어느 쪽이든 설치는 성공하고
 기존 이력도 그대로 읽힌다 — 블록 해시는 저장된 델타 바이트가 아니라
 논리적 내용을 덮기 때문이다.
