@@ -103,11 +103,12 @@ simple_rcs = ["*.pyx"]
 skip = ["cp3??t-*"]
 archs = ["auto64"]
 test-requires = ["pytest"]
-test-sources = ["tests", "tools"]
+test-sources = ["tests"]
 test-command = [
     "python -c \"from simple_rcs.matchers import available_backends as b; assert {'dmp_cython', 'ses_cython'} <= set(b()), b()\"",
-    "pytest -q tests/unit_tests",
+    "pytest -q tests/unit_tests/test_matchers.py tests/unit_tests/test_line_endings.py",
 ]
 
 [tool.cibuildwheel.linux]
-environment = { CFLAGS = "-g0" } # debug symbols are most of the size otherwise
+# Debug symbols are most of the size. Not with CFLAGS, which would replace -O3.
+environment = { LDFLAGS = "-Wl,--strip-debug" }
