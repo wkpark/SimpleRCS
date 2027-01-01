@@ -65,8 +65,13 @@ def test_a_name_that_is_not_utf8_comes_out_as_it_is(tmp_path, tool):
 
 
 def _fake_gpg(directory: Path) -> Path:
-    """A gpg that knows one key, warns in cp949, and logs its arguments in gpg.log."""
-    listing = f"sec:u:255:22:0123456789ABCDEF:\nuid:u{':' * 8}홍길동 José <a@example.com>:\n".encode()
+    """A gpg that lists three keys, warns in cp949, and logs its arguments in gpg.log."""
+    keys = [
+        ("u", "0123456789ABCDEF", "First <a@example.com>"),
+        ("u", "123456789ABCDEF0", "홍길동 José <a@example.com>"),
+        ("e", "23456789ABCDEF01", "만료 José <a@example.com>"),
+    ]
+    listing = "".join(f"sec:{v}:255:22:{k}:\nuid:{v}{':' * 8}{name}:\n" for v, k, name in keys).encode()
     script = directory / "gpg.py"
     script.write_text(
         "import sys\n"
@@ -94,20 +99,21 @@ def test_a_signer_name_is_read_as_utf8(history):
     )
 
     assert result.returncode == 0, result.stderr.decode(errors="replace")
-    assert 'Signer: "홍길동 José <a@example.com>"' in result.stdout.decode("utf-8")
+    assert 'Signer: "만료 José <a@example.com>"' in result.stdout.decode("utf-8")
 
 
 @pytest.mark.parametrize(
     ("given", "signing_key", "key", "name"),
     [
         ("me@example.com", "other@example.com", "me@example.com", "me@example.com"),
-        (None, "a@example.com", "a@example.com", "홍길동 José <a@example.com>"),
-        (None, "", "0123456789ABCDEF", "홍길동 José <a@example.com>"),
+        (None, "a@example.com", "123456789ABCDEF0", "홍길동 José <a@example.com>"),
+        (None, "123456789ABCDEF0!", "123456789ABCDEF0!", "홍길동 José <a@example.com>"),
+        (None, "", "0123456789ABCDEF", "First <a@example.com>"),
     ],
-    ids=["argument", "SRCS_SIGNING_KEY", "first secret key"],
+    ids=["argument", "last usable match", "chosen subkey", "first secret key"],
 )
-def test_gpg_is_never_told_the_key_by_a_looked_up_name(tmp_path, monkeypatch, given, signing_key, key, name):
-    """In an encoding that garbles the name, gpg would sign with another key and say nothing."""
+def test_gpg_signs_with_the_key_whose_name_is_recorded(tmp_path, monkeypatch, given, signing_key, key, name):
+    """Told by name or address, gpg may sign with another key and say nothing."""
     monkeypatch.setenv("SRCS_GPGSIGN_PATH", str(_fake_gpg(tmp_path)))
     monkeypatch.setenv("SRCS_SIGNING_KEY", signing_key)
 

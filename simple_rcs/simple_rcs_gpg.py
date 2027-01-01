@@ -81,16 +81,17 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
 
 
 def _default_signer() -> tuple[str, str]:
-    """Returns the key to sign with, as gpg should be told, and the name to record for it."""
-    signer_key_env = os.environ.get("SRCS_SIGNING_KEY")
-    if signer_key_env:
-        return signer_key_env, get_gpg_uid(signer_key_env)[0]
+    """
+    Returns the key to sign with, as gpg should be told, and the name to record for it.
 
-    # Try to get default key ID from gpg
+    Both come from one listing entry. Looked up apart, they can be two different keys.
+    """
+    wanted = os.environ.get("SRCS_SIGNING_KEY", "")
     gpg_cmd = _get_gpg_command()
+    signers = []
     try:
         res = subprocess.run(
-            [gpg_cmd, "--list-secret-keys", "--with-colons"],
+            [gpg_cmd, "--list-secret-keys", "--with-colons", *(["--", wanted] if wanted else [])],
             capture_output=True,
             encoding="utf-8",  # of --with-colons, always
             errors="replace",  # for stderr, which is in the system encoding
@@ -101,12 +102,17 @@ def _default_signer() -> tuple[str, str]:
             parts = line.split(":")
             if line.startswith("sec:") and len(parts) > 4:
                 key = parts[4]
-            elif line.startswith("uid:") and len(parts) > 9:
+            elif line.startswith("uid:") and len(parts) > 9 and parts[1] not in ("e", "r"):  # expired, revoked
                 # Extract UID string, e.g., "Won-Kyu Park <wkpark@gmail.com>"
-                return key, parts[9].strip()
+                signers.append((key, parts[9].strip()))
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        logger.warning(f"GPG --list-secret-keys failed: {e}. Using 'unknown_gpg_user'.")
-    return "", "unknown_gpg_user"
+        logger.warning(f"GPG --list-secret-keys failed: {e}.")
+
+    if not signers:
+        return wanted, wanted or "unknown_gpg_user"
+    key, name = signers[-1 if wanted else 0]
+    # "KEYID!" picks a subkey, which the listing's key ID would undo.
+    return (wanted if wanted.endswith("!") else key), name
 
 
 def get_default_signer_id() -> str:
@@ -135,8 +141,6 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
 
     cmd = [gpg_cmd, "--armor"]
     if key:
-        # Never the looked-up name: gpg signs with another key, and says nothing,
-        # when the name does not survive the trip through the system encoding.
         cmd.append(f"--default-key={key}")
 
     if sign_mode == "clearsign":
