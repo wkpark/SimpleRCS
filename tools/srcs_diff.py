@@ -170,6 +170,9 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    # Windows would write "\r\n", and git apply rejects a binary patch with those.
+    sys.stdout.reconfigure(newline="")
+
     # Naming a driver or a pattern is only ever meant as "label the hunks that
     # way", so it would be a trap to have it silently do nothing without -p.
     show_funcnames = (args.show_function_line or args.funcname_regex is not None

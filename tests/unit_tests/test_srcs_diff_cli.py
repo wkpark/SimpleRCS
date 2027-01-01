@@ -135,10 +135,10 @@ def test_git_applies_the_patch_the_cli_produced(tmp_path):
     git("add", "data.bin")
     git("commit", "-q", "-m", "base")
 
-    result = _run(repo, "data.bin", "--binary", "-r", "1.0:1.1")
-    assert result.returncode == 0, result.stderr
-    patch = repo / "out.patch"
-    patch.write_text(result.stdout)
+    with open(repo / "out.patch", "wb") as patch:  # as `srcs_diff ... > out.patch` does
+        subprocess.run(
+            [sys.executable, str(TOOL), "data.bin", "--binary", "-r", "1.0:1.1"], cwd=repo, stdout=patch, check=True
+        )
 
     git("apply", "--check", "out.patch")
     git("apply", "out.patch")
