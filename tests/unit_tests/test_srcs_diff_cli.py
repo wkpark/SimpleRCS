@@ -85,6 +85,18 @@ def test_the_patch_names_the_path_as_it_was_given(tmp_path):
     assert absolute.stdout.startswith("diff --git a/data.bin b/data.bin\n"), absolute.stderr
 
 
+def test_a_text_diff_labels_the_path_with_slashes(tmp_path):
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    _history(nested, ["one\n", "two\n"], name="notes.txt")
+
+    given = str(Path("sub") / "notes.txt")  # sub\notes.txt on Windows
+    result = _run(tmp_path, given, "-r", "1.0:1.1", "--srcs-dir", "sub/.srcs")
+
+    assert "--- a/sub/notes.txt (v1.0)" in result.stdout, result.stderr
+    assert "+++ b/sub/notes.txt (v1.1)" in result.stdout
+
+
 def test_text_revisions_still_get_a_unified_diff(tmp_path):
     """As `git diff --binary` behaves: the flag adds binary patches, it does not
     turn text diffs into them."""
