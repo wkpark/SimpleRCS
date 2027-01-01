@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from simple_rcs.simple_rcs import SimpleRCS
+from simple_rcs.simple_rcs_gpg import gpg_sign_callback
 
 TOOLS = Path(__file__).parents[2] / "tools"
 NAME = "한글.txt"
@@ -63,24 +64,54 @@ def test_a_name_that_is_not_utf8_comes_out_as_it_is(tmp_path, tool):
     assert b"\xff.txt" in result.stdout, result.stderr.decode()
 
 
+def _fake_gpg(directory: Path) -> Path:
+    """A gpg that knows one key, warns in cp949, and logs its arguments in gpg.log."""
+    listing = f"sec:u:255:22:0123456789ABCDEF:\nuid:u{':' * 8}홍길동 José <a@example.com>:\n".encode()
+    script = directory / "gpg.py"
+    script.write_text(
+        "import sys\n"
+        f"open({str(directory / 'gpg.log')!r}, 'a').write(ascii(sys.argv[1:]) + '\\n')\n"
+        f"sys.stdout.buffer.write({listing!r})\n"
+        f"sys.stderr.buffer.write({'경고'.encode('cp949')!r})\n"
+    )
+    gpg = directory / ("gpg.cmd" if os.name == "nt" else "gpg.sh")
+    head, arguments = ("@", "%*") if os.name == "nt" else ("#!/bin/sh\n", '"$@"')
+    gpg.write_text(f'{head}"{sys.executable}" "{script}" {arguments}\n')
+    gpg.chmod(0o755)
+    return gpg
+
+
 def test_a_signer_name_is_read_as_utf8(history):
     """gpg lists keys in UTF-8 but warns in the system encoding."""
     SimpleRCS(str(history / STORE)).sign_head([lambda message: ("KEYID", "sig")])
-    listing = f"pub:u:\nuid:u{':' * 8}홍길동 José <a@example.com>:\n".encode()
-    (history / "gpg.py").write_text(
-        f"import sys; sys.stdout.buffer.write({listing!r}); sys.stderr.buffer.write({'경고'.encode('cp949')!r})"
-    )
-    launcher, prefix = ("gpg.cmd", "@") if os.name == "nt" else ("gpg.sh", "#!/bin/sh\n")
-    gpg = history / launcher
-    gpg.write_text(f'{prefix}"{sys.executable}" gpg.py\n')
-    gpg.chmod(0o755)
     # Off Windows, an ASCII system encoding: the C locale without Python's UTF-8 overrides.
     ascii_locale = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
 
     result = subprocess.run(
         [sys.executable, str(TOOLS / "srcs_log.py"), STORE],
-        cwd=history, capture_output=True, env={**os.environ, **ascii_locale, "SRCS_GPGSIGN_PATH": str(gpg)},
+        cwd=history, capture_output=True,
+        env={**os.environ, **ascii_locale, "SRCS_GPGSIGN_PATH": str(_fake_gpg(history))},
     )
 
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert 'Signer: "홍길동 José <a@example.com>"' in result.stdout.decode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("given", "signing_key", "key", "name"),
+    [
+        ("me@example.com", "other@example.com", "me@example.com", "me@example.com"),
+        (None, "a@example.com", "a@example.com", "홍길동 José <a@example.com>"),
+        (None, "", "0123456789ABCDEF", "홍길동 José <a@example.com>"),
+    ],
+    ids=["argument", "SRCS_SIGNING_KEY", "first secret key"],
+)
+def test_gpg_is_never_told_the_key_by_a_looked_up_name(tmp_path, monkeypatch, given, signing_key, key, name):
+    """In an encoding that garbles the name, gpg would sign with another key and say nothing."""
+    monkeypatch.setenv("SRCS_GPGSIGN_PATH", str(_fake_gpg(tmp_path)))
+    monkeypatch.setenv("SRCS_SIGNING_KEY", signing_key)
+
+    signer_id, _ = gpg_sign_callback("message", given)
+
+    assert signer_id == name
+    assert f"'--default-key={key}'" in (tmp_path / "gpg.log").read_text().splitlines()[-1]

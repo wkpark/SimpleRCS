@@ -80,19 +80,11 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
     return key_id, "unknown"
 
 
-def get_default_signer_id() -> str:
-    """
-    Determines the GPG signer ID. Prioritizes SRCS_SIGNING_KEY env var,
-    then attempts to find the default secret key from GPG.
-    Returns the UID string (e.g., "Name <email>") or key_id if lookup fails.
-    """
+def _default_signer() -> tuple[str, str]:
+    """Returns the key to sign with, as gpg should be told, and the name to record for it."""
     signer_key_env = os.environ.get("SRCS_SIGNING_KEY")
     if signer_key_env:
-        # If env var provides key_id, try to get its UID
-        uid, _ = get_gpg_uid(signer_key_env)
-        if uid != signer_key_env:  # If lookup was successful
-            return uid
-        return signer_key_env  # Fallback to key_id
+        return signer_key_env, get_gpg_uid(signer_key_env)[0]
 
     # Try to get default key ID from gpg
     gpg_cmd = _get_gpg_command()
@@ -104,15 +96,26 @@ def get_default_signer_id() -> str:
             errors="replace",  # for stderr, which is in the system encoding
             check=True,
         )
+        key = ""
         for line in res.stdout.splitlines():
-            if line.startswith("uid:"):
-                parts = line.split(":")
-                if len(parts) > 9:
-                    # Extract UID string, e.g., "Won-Kyu Park <wkpark@gmail.com>"
-                    return parts[9].strip()
+            parts = line.split(":")
+            if line.startswith("sec:") and len(parts) > 4:
+                key = parts[4]
+            elif line.startswith("uid:") and len(parts) > 9:
+                # Extract UID string, e.g., "Won-Kyu Park <wkpark@gmail.com>"
+                return key, parts[9].strip()
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         logger.warning(f"GPG --list-secret-keys failed: {e}. Using 'unknown_gpg_user'.")
-    return "unknown_gpg_user"
+    return "", "unknown_gpg_user"
+
+
+def get_default_signer_id() -> str:
+    """
+    Determines the GPG signer ID. Prioritizes SRCS_SIGNING_KEY env var,
+    then attempts to find the default secret key from GPG.
+    Returns the UID string (e.g., "Name <email>") or key_id if lookup fails.
+    """
+    return _default_signer()[1]
 
 
 def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, str]:
@@ -126,19 +129,15 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
     """
     gpg_cmd = _get_gpg_command()
 
-    actual_signer_id = signer_id if signer_id else get_default_signer_id()
-    if not actual_signer_id or actual_signer_id == "unknown_gpg_user":
-        # Fallback to letting GPG decide default key if we couldn't find one explicitly
-        pass
+    key, actual_signer_id = (signer_id, signer_id) if signer_id else _default_signer()
 
     sign_mode = os.environ.get("SRCS_SIGN_MODE", "detach-sign")
 
     cmd = [gpg_cmd, "--armor"]
-    # Only append default-key if actual_signer_id looks valid
-    if actual_signer_id != "unknown_gpg_user":
-        # Check if actual_signer_id is a full UID string "Name <email>".
-        # GPG --default-key accepts UIDs.
-        cmd.append(f"--default-key={actual_signer_id}")
+    if key:
+        # Never the looked-up name: gpg signs with another key, and says nothing,
+        # when the name does not survive the trip through the system encoding.
+        cmd.append(f"--default-key={key}")
 
     if sign_mode == "clearsign":
         cmd.append("--clearsign")
