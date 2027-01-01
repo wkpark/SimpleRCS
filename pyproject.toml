@@ -96,3 +96,18 @@ include = ["simple_rcs*"]
 
 [tool.setuptools.package-data]
 simple_rcs = ["*.pyx"]
+
+# The wheels on PyPI (.github/workflows/publish.yml). A failed compile is only a
+# warning, so the test asks for the matcher: without it a slow wheel would ship.
+[tool.cibuildwheel]
+skip = ["cp3??t-*"]
+archs = ["auto64"]
+test-requires = ["pytest"]
+test-sources = ["tests", "tools"]
+test-command = [
+    "python -c \"from simple_rcs.matchers import available_backends as b; assert {'dmp_cython', 'ses_cython'} <= set(b()), b()\"",
+    "pytest -q tests/unit_tests",
+]
+
+[tool.cibuildwheel.linux]
+environment = { CFLAGS = "-g0" } # debug symbols are most of the size otherwise

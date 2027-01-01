@@ -1,56 +1,77 @@
-on:
-  release:
-    types:
-      - published
-
 name: release
 
+# A published GitHub release goes to PyPI. A pull request that touches the
+# build runs everything but the upload.
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - pyproject.toml
+      - setup.py
+      - MANIFEST.in
+      - simple_rcs/__init__.py
+      - simple_rcs/*.pyx
+      - .github/workflows/publish.yml
+
+permissions:
+  contents: read
+
 jobs:
-  pypi:
-    name: upload release to PyPI
+  # For every platform without a wheel below. It compiles the matchers when a
+  # toolchain is present and falls back to pure Python when it is not.
+  sdist:
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Install uv and setup the python version
-        uses: astral-sh/setup-uv@681c641aba71e4a1c380be3ab5e12ad51f415867 # v7.1.6
-
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.13"
-
-      - name: deps
-        run: python -m pip install -U build
-
-      # sdist only, on purpose. A wheel built here would be tagged
-      # linux_x86_64 (PyPI rejects those), and a pure-Python wheel would be
-      # preferred by pip over the sdist, so nobody would ever get the Cython
-      # matchers. Shipping the sdist lets each install compile them when a
-      # toolchain is present and fall back when it is not.
-      - name: build
-        run: python -m build --sdist
-
-      - name: mint API token
-        id: mint-token
-        run: |
-          # retrieve the ambient OIDC token
-          resp=$(curl -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=pypi")
-          oidc_token=$(jq -r '.value' <<< "${resp}")
-
-          # exchange the OIDC token for an API token
-          resp=$(curl -X POST https://pypi.org/_/oidc/mint-token -d "{\"token\": \"${oidc_token}\"}")
-          api_token=$(jq -r '.token' <<< "${resp}")
-
-          # mask the newly minted API token, so that we don't accidentally leak it
-          echo "::add-mask::${api_token}"
-
-          # see the next step in the workflow for an example of using this step output
-          echo "api-token=${api_token}" >> "${GITHUB_OUTPUT}"
-
-      - name: publish
-        # gh-action-pypi-publish uses TWINE_PASSWORD automatically
-        uses: pypa/gh-action-pypi-publish@release/v1
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv build --sdist
+      # PyPI never takes the same version twice, so a forgotten bump stops here.
+      - name: The tag is the package's version
+        if: github.event_name == 'release'
+        run: test -f "dist/simple_rcs-${TAG#v}.tar.gz"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          password: ${{ steps.mint-token.outputs.api-token }}
+          name: dist-sdist
+          path: dist/*.tar.gz
+
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Configured in pyproject.toml.
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
+        with:
+          output-dir: dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/*.whl
+
+  # Apart from the builds, so that no build dependency runs with the right to upload.
+  pypi:
+    if: github.event_name == 'release'
+    needs: [sdist, wheels]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # PyPI's trusted publishing; there is no token to keep
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist/
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

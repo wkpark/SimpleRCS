@@ -23,7 +23,9 @@ diff backend** and are built by `uv sync` when a C toolchain is present.
 `setup.py` downgrades a failed compile to a warning, so they must stay
 optional: `simple_rcs/matchers.py` resolves a backend at import time and falls
 back. Rebuild after editing a `.pyx` file. `SIMPLE_RCS_NO_EXT=1` skips the
-build (used to produce a pure-Python wheel).
+build. PyPI gets compiled wheels from `cibuildwheel` and the sdist for every
+other platform; never upload a pure-Python wheel, which `pip` would prefer to
+the sdist.
 
 ## Layout
 
