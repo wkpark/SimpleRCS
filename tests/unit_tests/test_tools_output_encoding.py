@@ -52,10 +52,12 @@ def test_output_is_utf8(history, args, status, expected, system_encoding):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a file name is not bytes on Windows")
-def test_a_name_that_is_not_utf8_comes_out_as_it_is():
+@pytest.mark.parametrize("tool", ["blame", "commit", "diff", "log", "sign_head", "verify"])
+def test_a_name_that_is_not_utf8_comes_out_as_it_is(tmp_path, tool):
+    options = ["-m", "x"] if tool == "commit" else []
     result = subprocess.run(
-        [sys.executable, str(TOOLS / "srcs_sign_head.py"), b"\xff.srcs"],
-        capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+        [sys.executable, str(TOOLS / f"srcs_{tool}.py"), b"\xff.txt", *options],
+        cwd=tmp_path, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
     )
 
-    assert b"Error: File '\xff.srcs' not found." in result.stdout, result.stderr.decode()
+    assert b"\xff.txt" in result.stdout, result.stderr.decode()
