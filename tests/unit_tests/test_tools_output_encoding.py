@@ -65,13 +65,16 @@ def test_a_name_that_is_not_utf8_comes_out_as_it_is(tmp_path, tool):
 
 
 def _fake_gpg(directory: Path) -> Path:
-    """A gpg that lists three keys, warns in cp949, and logs its arguments in gpg.log."""
+    """A gpg that lists four keys, warns in cp949, and logs its arguments in gpg.log."""
     keys = [
-        ("u", "0123456789ABCDEF", "First <a@example.com>"),
-        ("u", "123456789ABCDEF0", "홍길동 José <a@example.com>"),
-        ("e", "23456789ABCDEF01", "만료 José <a@example.com>"),
+        ("u", "0123456789ABCDEF", "scSC", "First <a@example.com>"),
+        ("u", "123456789ABCDEF0", "scSC", "홍길동 José <a@example.com>"),
+        ("u", "3456789ABCDEF012", "caCA", "Login only <a@example.com>"),
+        ("e", "23456789ABCDEF01", "sc", "만료 José <a@example.com>"),
     ]
-    listing = "".join(f"sec:{v}:255:22:{k}:\nuid:{v}{':' * 8}{name}:\n" for v, k, name in keys).encode()
+    listing = "".join(
+        f"sec:{v}:255:22:{key}{':' * 7}{can}:\nuid:{v}{':' * 8}{name}:\n" for v, key, can, name in keys
+    ).encode()
     script = directory / "gpg.py"
     script.write_text(
         "import sys\n"

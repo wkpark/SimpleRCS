@@ -100,9 +100,10 @@ def _default_signer() -> tuple[str, str]:
         key = ""
         for line in res.stdout.splitlines():
             parts = line.split(":")
-            if line.startswith("sec:") and len(parts) > 4:
-                key = parts[4]
-            elif line.startswith("uid:") and len(parts) > 9 and parts[1] not in ("e", "r"):  # expired, revoked
+            if line.startswith("sec:"):
+                # A capital S: the key can sign now, so it is not expired or revoked.
+                key = parts[4] if len(parts) > 11 and "S" in parts[11] else ""
+            elif line.startswith("uid:") and len(parts) > 9 and key and parts[1] != "r":  # a revoked name
                 # Extract UID string, e.g., "Won-Kyu Park <wkpark@gmail.com>"
                 signers.append((key, parts[9].strip()))
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
