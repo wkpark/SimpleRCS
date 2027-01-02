@@ -150,7 +150,7 @@ cdef class MyersSequenceMatcher:
 
         max_d = (a_len + b_len + 1) // 2
         v_offset = max_d
-        v_len = 2 * max_d
+        v_len = 2 * max_d + 2  # v_offset + 1 is written below, whatever max_d is
 
         # Initialize V-arrays with -1 sentinel ("not yet reached") using raw bytes:
         # b'\xff\xff\xff\xff' = 0xFFFFFFFF = -1 as signed 32-bit int (2's complement).
