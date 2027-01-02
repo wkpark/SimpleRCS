@@ -5,21 +5,22 @@ import os
 import sys
 from datetime import datetime
 
+from simple_rcs.color import one_line
 from simple_rcs.simple_rcs import SimpleRCS
-from simple_rcs.simple_rcs_gpg import get_gpg_uid, gpg_verify_callback
+from simple_rcs.simple_rcs_gpg import get_gpg_uid, gpg_signer
 
 
-def print_log_entry(entry: dict, rcs: SimpleRCS, show_signature: bool = False) -> None:
-    ver = entry.get('ver', 'unknown')
+def print_log_entry(entry: dict, intact: bool, show_signature: bool = False) -> None:
+    ver = one_line(entry.get('ver', 'unknown'))
     print(f"commit {ver}")
 
     if entry.get('hash'):
-        full_hash = entry['hash']
+        full_hash = one_line(entry['hash'])
         short_hash = full_hash[:8] # Shorten to first 8 characters
         print(f"Hash: {short_hash} ({full_hash[:16]}...{full_hash[-16:]})")
 
-    print(f"Author: {entry.get('author')}")
-    print(f"Date:   {entry.get('date')}")
+    print(f"Author: {one_line(entry.get('author'))}")
+    print(f"Date:   {one_line(entry.get('date'))}")
 
     signatures = entry.get('signatures')
     if signatures:
@@ -36,35 +37,31 @@ def print_log_entry(entry: dict, rcs: SimpleRCS, show_signature: bool = False) -
                     dt_object = datetime.fromisoformat(ts_str)
                     formatted_ts = dt_object.astimezone().strftime('%a %d %b %Y %I:%M:%S %p %Z')
                 except ValueError:
-                    formatted_ts = ts_str
-
-                # Get UID and Trust Level
-                signer_uid, trust_level = get_gpg_uid(signer_id)
+                    formatted_ts = one_line(ts_str)
 
                 print(f"gpg: Signature made {formatted_ts}")
-                print(f"gpg:                using RSA key {signer_id}")
 
-                if show_signature and rcs:
-                    # Perform verification
-                    is_valid, valid_signer_id = rcs.verify_block_signature(entry, gpg_verify_callback)
-                    if is_valid and valid_signer_id == signer_id:
-                        # Display actual trust level if available
-                        trust_display = f" [{trust_level}]" if trust_level != "unknown" else ""
-                        print(f"gpg: Good signature from \"{signer_uid}\"{trust_display}")
+                if show_signature:
+                    message = f"{ts_str}|{entry.get('hash')}"
+                    signer = gpg_signer(signer_id, message, '|'.join(parts[2:])) if intact else None
+                    if signer:
+                        print(f"gpg:                using key {signer.fingerprint}")
+                        print(f"gpg: Good signature [{signer.trust}] from \"{one_line(signer.name)}\"")
                     else:
-                        print(f"gpg: BAD signature from \"{signer_uid}\"")
+                        print(f"gpg: BAD signature from \"{one_line(signer_id)}\"")
                 else:
                     # Neutral display
-                    print(f"  gpg: Signer: \"{signer_uid}\" (ID: {signer_id})") # Keep ID visible for neutral display
+                    signer_uid, _ = get_gpg_uid(signer_id)
+                    print(f"  gpg: Signer: \"{one_line(signer_uid)}\" (ID: {one_line(signer_id)})")
             else:
-                print(f"  gpg: (Malformed signature entry: {sig_entry})")
+                print(f"  gpg: (Malformed signature entry: {one_line(sig_entry)})")
 
     print("") # Empty line before message
 
-    log_msg = entry.get('log', '')
+    log_msg = entry.get('log') or ''
     # Indent log message
     for line in log_msg.splitlines():
-        print(f"    {line}")
+        print(f"    {one_line(line)}")
 
     print("") # Separator
 
@@ -92,8 +89,13 @@ def main():
         print("No history found.")
         return
 
+    # A signature covers the stored hash, so it says nothing about text that no longer has that hash.
+    intact = args.show_signature and rcs.verify()
+    if args.show_signature and not intact:
+        print("WARNING: this file does not match its own hashes, so no signature in it is good.\n")
+
     for entry in logs:
-        print_log_entry(entry, rcs=rcs, show_signature=args.show_signature)
+        print_log_entry(entry, intact, show_signature=args.show_signature)
 
 if __name__ == "__main__":
     main()

@@ -1,8 +1,10 @@
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 logger = logging.getLogger(__name__)
 # Basic logging config if not already configured by application
@@ -35,7 +37,7 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
         uid_string = key_id
         trust_level = "unknown"
 
-        for line in res.stdout.splitlines():
+        for line in res.stdout.split("\n"):
             parts = line.split(":")
 
             # pub:u:4096:1:KEYID:...
@@ -74,8 +76,8 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
                                 trust_level = "marginal"
 
         return uid_string, trust_level
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        logger.warning(f"GPG key lookup for '{key_id}' failed: {e}")
+    except (subprocess.CalledProcessError, OSError, ValueError) as e:  # the last two: too long, or a NUL
+        logger.warning(f"GPG key lookup for {key_id[:100]!r} failed: {e}")
 
     return key_id, "unknown"
 
@@ -142,7 +144,8 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
 
     cmd = [gpg_cmd, "--armor"]
     if key:
-        cmd.append(f"--default-key={key}")
+        # Not --default-key, which signs with another key when this one cannot.
+        cmd.append(f"--local-user={key}")
 
     if sign_mode == "clearsign":
         cmd.append("--clearsign")
@@ -177,6 +180,86 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
         raise ValueError(f"GPG cmd not found at '{gpg_cmd}'. Ensure GPG is installed or SRCS_GPGSIGN_PATH.") from e
 
 
+# The validity of a name, as the second field of a "uid" line has it.
+_TRUST = {"u": "ultimate", "f": "fully", "m": "marginal", "n": "never", "r": "revoked", "e": "expired"}
+
+
+class GpgSigner(NamedTuple):
+    """The key that made a signature, as gpg tells it."""
+
+    fingerprint: str  # of the primary key
+    name: str
+    trust: str  # in this name, which the key's owner chose: one of _TRUST, or "undefined"
+
+
+def _is_named(label: str, fingerprints: list[str], names: list[str]) -> bool:
+    """Whether ``label``, which anybody can write into a file, names the key with these fingerprints and names."""
+    key_id = label.replace(" ", "").removeprefix("0x").removesuffix("!").upper()
+    if re.fullmatch(r"[0-9A-F]{8,}", key_id):
+        return any(f.endswith(key_id) for f in fingerprints)  # and not in a name, which can quote another key's
+    label = label.removeprefix("=").strip()
+    if label in names:
+        return True
+    if "@" in label:
+        # The whole address: gpg would find a@b.test in a@b.test.evil.test as well.
+        address = f"<{label.strip('<>')}>".lower()
+        return any(name.lower().endswith(address) or f"<{name.lower()}>" == address for name in names)
+    return bool(label) and any(label.lower() in name.lower() for name in names)
+
+
+def gpg_signer(signer_id: str, message: str, signature: str) -> GpgSigner | None:
+    """
+    Returns the key that signed ``message``, or None unless the signature is good and ``signer_id`` names that key.
+
+    Show what this returns rather than ``signer_id``: two keys can carry the same name, and only the
+    fingerprint and the trust tell them apart.
+    """
+    gpg_cmd = _get_gpg_command()
+
+    with tempfile.NamedTemporaryFile(mode="w", delete=False, encoding="utf-8") as sig_file:
+        sig_file.write(signature)
+        sig_path = sig_file.name
+
+    try:
+        status = subprocess.run(
+            [gpg_cmd, "--batch", "--status-fd=1", "--verify", sig_path, "-"],
+            input=message.encode("utf-8"),
+            capture_output=True,
+            check=True,
+        ).stdout.decode("utf-8", errors="replace")
+        # Not splitlines(): it also breaks at characters that a key's name can hold, so a name could add a line.
+        lines = [line.split()[1:] for line in status.split("\n") if line.startswith("[GNUPG:] ")]
+        # gpg exits with 0 for these two as well.
+        if any(line[0] in ("REVKEYSIG", "EXPSIG") for line in lines):
+            return None
+        expired = any(line[0] == "EXPKEYSIG" for line in lines)  # a subkey, which the listing does not tell
+
+        for line in lines:
+            if line[0] != "VALIDSIG":
+                continue
+            fingerprint, primary = line[1], line[-1]
+            listing = subprocess.run(
+                [gpg_cmd, "--list-keys", "--with-colons", "--", primary],
+                capture_output=True,
+                check=True,
+            ).stdout.decode("utf-8", errors="replace")
+            rows = [row.split(":") for row in listing.split("\n") if row.startswith("uid:")]
+            for row in rows or [["uid", "-"] + [""] * 7 + [primary]]:
+                name = row[9].strip()
+                # A listing writes ":" as \x3a. Files hold names as listed; a person may have typed them.
+                typed = re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m[1], 16)), name)
+                if _is_named(signer_id, [fingerprint, primary], [name, typed]):
+                    return GpgSigner(primary, name, "expired" if expired else _TRUST.get(row[1], "undefined"))
+    except subprocess.CalledProcessError:
+        return None
+    except OSError as e:
+        logger.error(f"GPG command '{gpg_cmd}' cannot be run: {e}")
+    finally:
+        if os.path.exists(sig_path):
+            os.remove(sig_path)
+    return None
+
+
 def gpg_verify_callback(signer_id: str, message: str, signature: str) -> bool:
     """
     Verifies the signature against the message using GPG.
@@ -187,30 +270,6 @@ def gpg_verify_callback(signer_id: str, message: str, signature: str) -> bool:
         signature: The detached GPG ASCII Armor signature block.
 
     Returns:
-        True if the signature is valid, False otherwise.
+        True if the signature is valid and made by the signer, False otherwise.
     """
-    gpg_cmd = _get_gpg_command()
-
-    with tempfile.NamedTemporaryFile(mode="w", delete=False, encoding="utf-8") as sig_file:
-        sig_file.write(signature)
-        sig_path = sig_file.name
-
-    try:
-        # gpg --verify <signature_file> <signed_file_or_stdin>
-        cmd = [gpg_cmd, "--verify", sig_path, "-"]
-
-        subprocess.run(
-            cmd,
-            input=message.encode("utf-8"),
-            capture_output=True,  # Capture both stdout/stderr
-            check=True,
-        )
-        return True
-    except subprocess.CalledProcessError:
-        return False
-    except FileNotFoundError:
-        logger.error(f"GPG command not found at '{gpg_cmd}'.")
-        return False
-    finally:
-        if os.path.exists(sig_path):
-            os.remove(sig_path)
+    return gpg_signer(signer_id, message, signature) is not None

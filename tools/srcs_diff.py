@@ -207,7 +207,7 @@ def main() -> None:
         else:
             content_a = rcs.checkout() # HEAD
             head_ver = rcs.head_info['ver'] if rcs.head_info else "NEW"
-            label_a = f"a/{shown_path} (HEAD v{head_ver})"
+            label_a = f"a/{shown_path} (HEAD v{color.one_line(head_ver)})"
     except ValueError as e:
         print(f"Error fetching version A: {e}")
         sys.exit(1)

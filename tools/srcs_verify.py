@@ -4,8 +4,9 @@ import argparse
 import os
 import sys
 
+from simple_rcs.color import one_line
 from simple_rcs.simple_rcs import SimpleRCS
-from simple_rcs.simple_rcs_gpg import gpg_verify_callback
+from simple_rcs.simple_rcs_gpg import gpg_signer
 
 
 def main():
@@ -24,14 +25,28 @@ def main():
     rcs = SimpleRCS(args.file_path)
 
     print(f"Verifying '{args.file_path}'...")
-    is_valid = rcs.verify(verifier_callbacks=[gpg_verify_callback])
+    if rcs._version < 2:
+        print("❌ NOT VERIFIED: not a SimpleRCS v2 file, so it has no hashes to check.")
+        sys.exit(1)
 
-    if is_valid:
-        print("✅ VERIFICATION SUCCESS: All hashes and signatures are valid.")
-        sys.exit(0)
-    else:
+    signers = []
+
+    def check(signer_id: str, message: str, signature: str) -> bool:
+        signer = gpg_signer(signer_id, message, signature)
+        signers.append(signer)
+        return signer is not None
+
+    if not rcs.verify(verifier_callbacks=[check]):
         print("❌ VERIFICATION FAILED: Integrity compromised or signature invalid.")
         sys.exit(1)
+
+    print("✅ VERIFICATION SUCCESS: every version matches its hash.")
+    for entry in rcs.log():
+        signed = [signers.pop(0) for _ in entry["signatures"]]
+        # What gpg says comes first: a version and a name are free text, and could go on to claim the rest.
+        print(f"  {'signed' if signed else 'not signed'}: {entry['ver']!r}")
+        for signer in signed:
+            print(f"    {signer.fingerprint} [{signer.trust}] {one_line(signer.name)}")
 
 if __name__ == "__main__":
     main()

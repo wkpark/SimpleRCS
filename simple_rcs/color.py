@@ -33,6 +33,7 @@ different colours pass a different :class:`Palette`.
 """
 
 import os
+import re
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -237,3 +238,12 @@ def colorize_unified_diff(lines: Iterable[str], palette: Palette = DEFAULT_PALET
             in_hunk = False
 
         yield _emit(palette.meta, line)
+
+
+def one_line(text: str | None) -> str:
+    """``text`` with line breaks and terminal codes written out, so that it cannot pass for other output."""
+    # Controls but the tab, line separators, the codes that turn the direction of writing, and surrogates,
+    # which stand for raw bytes where the tools print.
+    return re.sub(
+        r"[\x00-\x08\n-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]", lambda c: ascii(c[0])[1:-1], str(text)
+    )

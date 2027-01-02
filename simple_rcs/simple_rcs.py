@@ -1,3 +1,4 @@
+import codecs
 import difflib
 import hashlib
 import io
@@ -375,12 +376,16 @@ class SimpleRCS:
                 try:
                     hashlib.new(algo)
                     self._hash_algo = algo
-                except ValueError as e:
-                    raise ValueError(f"Invalid hash algo {algo}") from e
+                except ValueError:
+                    raise ValueError(f"Invalid hash algo {algo!r}") from None
             # Parse encoding
             match_encoding = re.search(r"encoding=([^;]+)", header)
             if match_encoding:
                 self.encoding = match_encoding.group(1).strip()
+                try:
+                    codecs.lookup(self.encoding)
+                except (LookupError, ValueError):
+                    raise ValueError(f"Unknown encoding {self.encoding!r}") from None
             self._data_start = len(header_bytes)
             return 2
         self._data_start = 0
@@ -519,6 +524,7 @@ class SimpleRCS:
         content = content_bytes
         length = len(content)
         pos = 0
+        parsed = 0  # end of the last complete field
         data = {}
 
         while pos < length:
@@ -644,6 +650,8 @@ class SimpleRCS:
                 # Malformed, missing ';'
                 break
 
+            parsed = pos
+
             # Store data based on key and parsing strategy
             key_str = key_bytes.decode(self.encoding)
 
@@ -690,6 +698,8 @@ class SimpleRCS:
                 data["is_delta"] = False
             if "is_binary" not in data:
                 data["is_binary"] = False
+            if content[parsed:].strip():
+                data["unparsed"] = True  # for verify()
             return data
         return {}
 
@@ -2267,6 +2277,9 @@ class SimpleRCS:
         """
         Verifies signatures of a single block data dict.
 
+        This checks who signed the block's stored hash, not that the block still has that hash:
+        call verify() for that first.
+
         Args:
             block_data: The block data dictionary (from log or internal storage).
             verifier_callback: Function to verify (signer_id, message, signature).
@@ -2302,7 +2315,7 @@ class SimpleRCS:
 
         return False, None
 
-    def verify(self, verifier_callbacks: list[Callable[[str, str, str], bool]] | None = None) -> bool:  # noqa: C901
+    def verify(self, verifier_callbacks: list[Callable[[str, str, str], bool]] | None = None) -> bool:
         """
         Verifies the integrity of the hash chain and signatures (v2 only).
 
@@ -2312,14 +2325,31 @@ class SimpleRCS:
                                 and returns True if valid.
 
         Returns:
-            True if integrity is intact, False otherwise.
+            True if integrity is intact, False otherwise. Versions without a signature pass: see log() for
+            which are signed. Newer versions cut off the end, or a file rewritten as a whole, leave no trace.
         """
         if self._version < 2:
             return True  # v1 has no integrity features
 
+        # The header is not hashed, and another encoding would show the same bytes as other text.
+        if self.encoding.lower() not in ("utf-8", "utf8"):
+            logger.error(f"Encoding {self.encoding!r} is not one that commit() writes")
+            return False
+
+        try:
+            return self._verify(verifier_callbacks)
+        except (ValueError, TypeError, LookupError, OSError, OverflowError, MemoryError) as e:  # from damaged data
+            logger.error(f"Damaged data: {e!r}")
+            return False
+
+    def _verify(self, verifier_callbacks: list[Callable[[str, str, str], bool]] | None) -> bool:  # noqa: C901
+        # log() reads with another parser. What it shows has to be what is verified here.
+        shown = self.log()
+
         self._load_head()
         if not self.head_info:
-            return True  # Empty file is valid
+            self.stream.seek(self._data_start)
+            return not self.stream.read().strip()  # Empty file is valid
 
         curr_block = self.head_info
 
@@ -2354,6 +2384,16 @@ class SimpleRCS:
                 # v2 block MUST have a hash
                 return False
 
+            if curr_block.get("unparsed"):
+                logger.error(f"Version {curr_block.get('ver')!r} is followed by data that is no part of it")
+                return False
+
+            entry = shown.pop(0) if shown else {}
+            fields = ("ver", "date", "author", "log", "hash", "prev_hash", "signatures")
+            if any((curr_block.get(field) or None) != (entry.get(field) or None) for field in fields):
+                logger.error(f"Version {curr_block.get('ver')!r} does not read the same in log()")
+                return False
+
             # Reconstruct data dict for hashing (must match commit logic)
             # We use the 'curr_text' which is the Full Text of this version.
             block_data_for_hash = curr_block.copy()
@@ -2371,11 +2411,11 @@ class SimpleRCS:
                 calculated_hash = self._block_hash(curr_block, self._with_stored_endings(curr_block, curr_text))
 
             if calculated_hash != stored_hash:
-                logger.error(f"calc hash = {calculated_hash} ,stored hash = {stored_hash}")
-                logger.error(f"Hash mismatch at version {curr_block.get('ver')}")
+                logger.error(f"calc hash = {calculated_hash} ,stored hash = {stored_hash!r}")
+                logger.error(f"Hash mismatch at version {curr_block.get('ver')!r}")
                 return False
             else:
-                logger.info(f"Verify Pass: Ver {curr_block.get('ver')} Hash {stored_hash}")
+                logger.info(f"Verify Pass: Ver {curr_block.get('ver')!r} Hash {stored_hash!r}")
 
             # 2. Verify Signatures (if callbacks provided)
             signatures = curr_block.get("signatures", [])
@@ -2386,7 +2426,8 @@ class SimpleRCS:
                     try:
                         parts = sig_entry.split("|")
                         if len(parts) < 3:
-                            continue
+                            logger.error(f"Malformed signature at version {curr_block.get('ver')!r}")
+                            return False
                         signer_id = parts[0]
                         timestamp = parts[1]
                         sig_val = "|".join(parts[2:])  # In case sig_val has |
@@ -2401,11 +2442,11 @@ class SimpleRCS:
                                 break
 
                         if not valid_sig:
-                            logger.error(f"Invalid signature at version {curr_block.get('ver')} by {signer_id}")
+                            logger.error(f"Invalid signature at version {curr_block.get('ver')!r} by {signer_id!r}")
                             return False
                     except Exception as e:
                         logger.error(
-                            f"Signature verification error at version {curr_block.get('ver')}: {e}"
+                            f"Signature verification error at version {curr_block.get('ver')!r}: {e!r}"
                         )
                         return False
 
@@ -2426,7 +2467,7 @@ class SimpleRCS:
                 if "text" not in prev_block:
                     # Same truncation case as HEAD above, one block further back.
                     logger.error(
-                        f"Block {prev_block.get('ver')} has no content field (truncated write?)"
+                        f"Block {prev_block.get('ver')!r} has no content field (truncated write?)"
                     )
                     return False
                 if not prev_block.get("is_delta", True):
@@ -2438,7 +2479,7 @@ class SimpleRCS:
                     except ValueError as e:
                         logger.error(
                             f"Corrupted delta data while reconstructing version "
-                            f"{prev_block.get('ver')}: {e}"
+                            f"{prev_block.get('ver')!r}: {e!r}"
                         )
                         return False
 
@@ -2452,8 +2493,11 @@ class SimpleRCS:
                 # So we just need to check:
                 # curr_block['prev_hash'] == prev_block['hash']
                 if curr_block.get("prev_hash") != prev_block.get("hash"):
-                    logger.error(f"Chain broken between {curr_block.get('ver')} and {prev_block.get('ver')}")
+                    logger.error(f"Chain broken between {curr_block.get('ver')!r} and {prev_block.get('ver')!r}")
                     return False
+            elif stored_prev_hash or curr_block["start"] != self._data_start:
+                logger.error(f"The version before {curr_block.get('ver')!r} is missing or damaged")
+                return False
 
             curr_block = prev_block
 

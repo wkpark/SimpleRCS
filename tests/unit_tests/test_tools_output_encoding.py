@@ -123,7 +123,7 @@ def test_gpg_signs_with_the_key_whose_name_is_recorded(tmp_path, monkeypatch, gi
     signer_id, _ = gpg_sign_callback("message", given)
 
     assert signer_id == name
-    assert f"'--default-key={key}'" in (tmp_path / "gpg.log").read_text().splitlines()[-1]
+    assert f"'--local-user={key}'" in (tmp_path / "gpg.log").read_text().splitlines()[-1]
 
 
 def test_a_signer_is_looked_up_as_a_name_and_nothing_else(tmp_path, monkeypatch):
