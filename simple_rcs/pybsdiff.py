@@ -344,6 +344,9 @@ def patch(old: bytes, patch_data: bytes) -> bytes:  # noqa: C901
     diff_buf = io.BytesIO(bz2.decompress(compressed_diff))
     extra_buf = io.BytesIO(bz2.decompress(compressed_extra))
 
+    if new_size > diff_buf.getbuffer().nbytes + extra_buf.getbuffer().nbytes:
+        raise ValueError("Corrupt patch: claims more output than its blocks hold")
+
     # Pre-allocate new_data
     new_data = bytearray(new_size)
     old_pos = 0

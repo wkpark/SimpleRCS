@@ -1228,7 +1228,10 @@ class SimpleRCS:
                 delta_bytes = delta_text
 
             patch_data = codec.decode_binary(delta_bytes)
-            return pybsdiff.patch(current_data, patch_data)
+            try:
+                return pybsdiff.patch(current_data, patch_data)
+            except (ValueError, OSError, IndexError) as e:  # OSError: from bz2
+                raise SimpleRCSCorruptionError(f"Damaged binary delta: {e}") from e
 
         # Text Delta (RCS)
         if isinstance(current_data, bytes):
@@ -1271,10 +1274,8 @@ class SimpleRCS:
             payload = []
             if cmd_char == "a":
                 # Read payload lines for 'a' command
-                for _ in range(count):
-                    if i < len(script_lines):
-                        payload.append(_terminated(script_lines[i]))
-                        i += 1
+                payload = [_terminated(line) for line in script_lines[i : i + max(count, 0)]]
+                i += len(payload)
                 if len(payload) == count - 1:
                     # A delta from before every payload line was terminated. That
                     # encoder joined the script with "\n" and no trailing one,
@@ -2093,9 +2094,10 @@ class SimpleRCS:
                     raise ValueError(f"Invalid delta format: {e}") from e
 
                 if cmd == "a":
-                    for _ in range(count):
-                        if i < len(script_lines):
-                            i += 1  # Skip payload lines
+                    left = len(script_lines) - i
+                    if not 0 <= count <= left + 1:  # one short is repaired, see _apply_text_delta
+                        raise SimpleRCSCorruptionError(f"Delta command 'a{start} {count}' has {left} payload line(s)")
+                    i += count  # Skip payload lines
 
                 commands.append({"cmd": cmd, "start": start, "count": count})
 
