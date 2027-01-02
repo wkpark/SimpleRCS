@@ -154,7 +154,7 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
 
     # Environment for pinentry-tty.
     env = os.environ.copy()
-    if sys.stdin.isatty():
+    if hasattr(os, "ttyname") and sys.stdin.isatty():  # Windows has no ttyname
         env["GPG_TTY"] = os.ttyname(0)
 
     try:
@@ -173,8 +173,9 @@ def gpg_sign_callback(message: str, signer_id: str | None = None) -> tuple[str, 
 
         return actual_signer_id, signature
     except subprocess.CalledProcessError as e:
-        logger.error(f"GPG Signing Failed for {actual_signer_id}: {e.stderr.decode().strip()}")
-        raise ValueError(f"GPG signing failed: {e.stderr.decode().strip()}") from e
+        reason = e.stderr.decode(errors="replace").strip()  # in the system encoding
+        logger.error(f"GPG Signing Failed for {actual_signer_id}: {reason}")
+        raise ValueError(f"GPG signing failed: {reason}") from e
     except FileNotFoundError as e:
         logger.error(f"GPG cmd not found at '{gpg_cmd}'.")
         raise ValueError(f"GPG cmd not found at '{gpg_cmd}'. Ensure GPG is installed or SRCS_GPGSIGN_PATH.") from e

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -124,6 +125,25 @@ def test_gpg_signs_with_the_key_whose_name_is_recorded(tmp_path, monkeypatch, gi
 
     assert signer_id == name
     assert f"'--local-user={key}'" in (tmp_path / "gpg.log").read_text().splitlines()[-1]
+
+
+def test_signing_works_at_a_windows_console(tmp_path, monkeypatch):
+    """Windows has terminals but no os.ttyname()."""
+    monkeypatch.setenv("SRCS_GPGSIGN_PATH", str(_fake_gpg(tmp_path)))
+    monkeypatch.delattr(os, "ttyname", raising=False)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    assert gpg_sign_callback("message", "me@example.com")[0] == "me@example.com"
+
+
+def test_why_gpg_did_not_sign_is_told_in_any_encoding(monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise subprocess.CalledProcessError(2, "gpg", stderr="gpg: 키가 없음".encode("cp949"))
+
+    monkeypatch.setattr(subprocess, "run", fail)
+
+    with pytest.raises(ValueError, match="GPG signing failed: gpg: "):
+        gpg_sign_callback("message", "me@example.com")
 
 
 def test_a_signer_is_looked_up_as_a_name_and_nothing_else(tmp_path, monkeypatch):
