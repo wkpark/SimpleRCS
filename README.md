@@ -27,9 +27,11 @@ It operates on a file-like object (`BinaryIO`): an on-disk path, an in-memory
   (interoperable with the native `bsdiff`/`bspatch` tools). `commit()` accepts
   `str`, `bytes`, or `BinaryIO` directly.
 - **v2 hash chain & signatures.** Each block carries a hash of its logical
-  content plus the previous block's hash, making tampering with any past
-  version detectable. Optional GPG-based multi-signer signing/verification is
-  built in (`simple_rcs_gpg`).
+  content plus the previous block's hash, so damage or an edit to any one
+  version shows. Anybody can recompute the hashes, though: only a GPG
+  signature (`simple_rcs_gpg`, several signers possible) says who stands for
+  a version. `tools/srcs_verify.py` lists who signed which; check the
+  fingerprint. Newest versions that were cut off leave no trace in the file.
 - **Intermediate snapshots.** `commit(..., snapshot=True)` stores the previous
   HEAD as full text instead of a delta, breaking the delta chain at that point
   for faster retrieval of that region of history.
@@ -188,8 +190,11 @@ Apache License 2.0 — see [LICENSE](LICENSE).
   `bsdiff`/`bspatch`와 상호운용 가능)을 사용한다. `commit()`은 `str`,
   `bytes`, `BinaryIO`를 그대로 받는다.
 - **v2 해시 체인 & 서명.** 각 블록은 논리적 콘텐츠의 해시와 이전 블록의
-  해시를 함께 가지므로, 과거 어느 버전이든 변조하면 감지된다. GPG 기반
-  다중 서명자 서명/검증도 내장(`simple_rcs_gpg`).
+  해시를 함께 가지므로, 어느 버전이든 깨지거나 일부만 고치면 드러난다. 다만
+  해시는 누구나 다시 계산할 수 있어서, 누가 보증했는지는 GPG 서명
+  (`simple_rcs_gpg`, 여러 명 가능)만 알려 준다. `tools/srcs_verify.py`가
+  버전마다 서명한 사람을 보여 주니 지문을 확인할 것. 최신 버전을 잘라 낸
+  것은 파일만으로 알 수 없다.
 - **중간 스냅샷.** `commit(..., snapshot=True)`로 커밋하면 직전 HEAD를
   델타 대신 전체 텍스트로 저장해, 그 지점에서 델타 체인을 끊고 해당 구간의
   과거 버전 조회를 빠르게 만든다.

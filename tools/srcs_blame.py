@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from simple_rcs.color import one_line
 from simple_rcs.simple_rcs import SimpleRCS
 
 
@@ -59,6 +60,9 @@ def main():
             print("No lines to annotate (empty content).")
         sys.exit(1)
 
+    for entry in annotations:
+        entry.update({field: one_line(entry.get(field) or "") for field in ("ver", "author", "date")})
+
     ver_w = max(len(e.get("ver") or "?") for e in annotations)
     author_w = max(len(e.get("author") or "?") for e in annotations)
     num_w = len(str(len(annotations)))
@@ -68,7 +72,7 @@ def main():
         author = entry.get("author") or "?"
         # Dates are ISO strings; trim sub-second precision for display
         date = (entry.get("date") or "")[:19]
-        print(f"{ver:<{ver_w}} ({author:<{author_w}} {date}) {lineno:>{num_w}}: {entry['line']}")
+        print(f"{ver:<{ver_w}} ({author:<{author_w}} {date}) {lineno:>{num_w}}: {one_line(entry['line'])}")
 
 
 if __name__ == "__main__":

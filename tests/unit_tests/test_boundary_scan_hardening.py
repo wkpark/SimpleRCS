@@ -37,6 +37,7 @@ def test_meta_parser_matches_content_parser_on_malformed_text_field():
     block = b"ver @1.0@;\ntext @hello world@date @bogus-trailing-date@;\n\n"
 
     content_parsed = rcs._parse_block_content_no_regex(block)
+    assert content_parsed.pop("unparsed")
     assert content_parsed == {"ver": "1.0", "is_delta": False, "is_binary": False}
 
     rcs.stream = io.BytesIO(block)
@@ -49,6 +50,7 @@ def test_meta_parser_matches_content_parser_on_malformed_delta_field():
     block = b"ver @1.1@;\ndelta @d1 1\\na1 1\\nnew@date @bogus-trailing-date@;\n\n"
 
     content_parsed = rcs._parse_block_content_no_regex(block)
+    assert content_parsed.pop("unparsed")
 
     rcs.stream = io.BytesIO(block)
     meta_parsed = rcs._parse_block_meta_from_stream(0, len(block))
@@ -62,6 +64,7 @@ def test_meta_parser_matches_content_parser_on_malformed_binary_field():
     block = b"ver @1.0@;\nbinary @4;base64,aGVsbG8=date @bogus-trailing-date@;\n\n"
 
     content_parsed = rcs._parse_block_content_no_regex(block)
+    assert content_parsed.pop("unparsed")
 
     rcs.stream = io.BytesIO(block)
     meta_parsed = rcs._parse_block_meta_from_stream(0, len(block))
