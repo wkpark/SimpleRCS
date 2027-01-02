@@ -25,7 +25,7 @@ def get_gpg_uid(key_id: str) -> tuple[str, str]:  # noqa: C901
     try:
         # Check if key_id is valid to avoid "No public key" error output being misinterpreted or raising exception
         res = subprocess.run(
-            [gpg_cmd, "--list-keys", "--with-colons", key_id],
+            [gpg_cmd, "--list-keys", "--with-colons", "--", key_id],
             capture_output=True,
             encoding="utf-8",  # of --with-colons, always
             errors="replace",  # for stderr, which is in the system encoding

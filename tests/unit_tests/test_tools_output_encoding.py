@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from simple_rcs.simple_rcs import SimpleRCS
-from simple_rcs.simple_rcs_gpg import gpg_sign_callback
+from simple_rcs.simple_rcs_gpg import get_gpg_uid, gpg_sign_callback
 
 TOOLS = Path(__file__).parents[2] / "tools"
 NAME = "한글.txt"
@@ -124,3 +124,12 @@ def test_gpg_signs_with_the_key_whose_name_is_recorded(tmp_path, monkeypatch, gi
 
     assert signer_id == name
     assert f"'--default-key={key}'" in (tmp_path / "gpg.log").read_text().splitlines()[-1]
+
+
+def test_a_signer_is_looked_up_as_a_name_and_nothing_else(tmp_path, monkeypatch):
+    """As the key to sign with is."""
+    monkeypatch.setenv("SRCS_GPGSIGN_PATH", str(_fake_gpg(tmp_path)))
+
+    get_gpg_uid("--version")
+
+    assert "'--', '--version']" in (tmp_path / "gpg.log").read_text().splitlines()[-1]
