@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from simple_rcs import codec
-from simple_rcs.simple_rcs import SimpleRCS
+from simple_rcs.simple_rcs import SimpleRCS, SimpleRCSCorruptionError
 from simple_rcs.simple_rcs_gpg import gpg_sign_callback, gpg_signer, gpg_verify_callback
 
 TOOLS = Path(__file__).parents[2] / "tools"
@@ -303,6 +303,40 @@ def test_a_field_stays_on_its_line(tmp_path):
         assert "x" in output
         assert not any(line.startswith(fake) for line in output.splitlines())
         assert "\x1b" not in output
+
+
+def test_blame_shows_crlf_lines_as_they_are(tmp_path):
+    path = tmp_path / "a.srcs"
+    SimpleRCS(str(path)).commit("one\r\ntwo\r\n")
+
+    assert "\\r" not in _tool("srcs_blame.py", str(path)).stdout
+
+
+def test_log_says_nothing_on_stderr_when_all_is_well(tmp_path):
+    path = tmp_path / "a.srcs"
+    path.write_bytes(_two_versions())
+
+    assert _tool("srcs_log.py", "--show-signature", str(path)).stderr == ""
+
+
+def test_errors_write_out_what_they_quote(tmp_path, caplog):
+    raw = _two_versions()
+    bad_version = raw.replace(b"@1.1@", b"@1.1\n\x1b[2J@")
+
+    with pytest.raises(SimpleRCSCorruptionError) as malformed:
+        SimpleRCS(bad_version).commit("three\n")
+    with pytest.raises(SimpleRCSCorruptionError) as damaged:
+        SimpleRCS(raw.replace(b"@1.0@", b"@1.0\n\x1b[2J@").replace(b"@d2 1", b"@dX 1")).checkout("1.0\n\x1b[2J")
+    assert SimpleRCS(raw.replace(b"hash @", b"hash @\n\x1b[2J")).sign_head([]) is False
+    work = tmp_path / "a.txt"
+    work.write_bytes(b"one\ntwo\n")
+    (tmp_path / "a.txt.srcs").write_bytes(bad_version)
+    unchanged = _tool("srcs_commit.py", str(work), str(tmp_path / "a.txt.srcs"), "-m", "x").stdout
+
+    assert "nothing to commit" in unchanged
+    for text in (str(malformed.value), str(damaged.value), caplog.messages[-1], unchanged):
+        assert "\x1b" not in text
+        assert "\\x1b[2J" in text
 
 
 def test_verify_keeps_a_version_on_its_line(tmp_path):

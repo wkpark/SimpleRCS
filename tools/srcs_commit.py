@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+from simple_rcs.color import one_line
 from simple_rcs.simple_rcs import SimpleRCS
 from simple_rcs.simple_rcs_gpg import gpg_sign_callback
 
@@ -101,7 +102,7 @@ def main() -> None:
     # commit that is about to be refused.
     if not args.allow_empty and rcs.matches_head(content):
         head_ver = rcs.head_info["ver"]
-        print(f"nothing to commit, '{target_path.name}' matches HEAD (v{head_ver})")
+        print(f"nothing to commit, '{target_path.name}' matches HEAD (v{one_line(head_ver)})")
         sys.exit(1)
 
     callbacks = []
