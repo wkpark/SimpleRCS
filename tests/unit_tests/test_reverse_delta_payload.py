@@ -5,7 +5,7 @@ import io
 
 import pytest
 
-from simple_rcs import matchers
+from simple_rcs import codec, matchers
 from simple_rcs.simple_rcs import SimpleRCS, SimpleRCSCorruptionError
 
 
@@ -104,3 +104,43 @@ def test_repeated_lines_round_trip_on_every_backend(monkeypatch, backend):
     rcs = _two_versions(old, new)
 
     assert rcs.checkout("1.0") == old
+
+
+@pytest.mark.parametrize("count", ["999999999999999999", "-9"])
+@pytest.mark.parametrize("read", ["checkout", "blame", "verify"])
+def test_a_line_count_the_delta_does_not_hold_is_corruption(read, count):
+    """Believed, the first keeps a loop going for years, and the second sends blame() back to read it again."""
+    rcs = SimpleRCS()
+    rcs.commit("one\n")
+    rcs.commit("one\ntwo\n")
+    raw = rcs.stream.getvalue()
+    damaged = raw.replace(b"delta @d2 1\n@;", b"delta @a1 %s\nx\n@;" % count.encode())
+    assert damaged != raw
+    broken = SimpleRCS(damaged)
+
+    if read == "verify":
+        assert broken.verify() is False
+    else:
+        with pytest.raises(SimpleRCSCorruptionError):
+            broken.checkout("1.0") if read == "checkout" else broken.blame()
+
+
+@pytest.mark.parametrize(
+    ("start", "damage"),
+    [(24, (1 << 62).to_bytes(8, "little")), (32, b"not bzip2")],
+    ids=["size it cannot fill", "compressed data"],
+)
+def test_a_damaged_binary_delta_is_corruption(start, damage):
+    """The size was allocated before anything was checked against it."""
+    rcs = SimpleRCS()
+    rcs.commit(b"\x00one" * 50)
+    rcs.commit(b"\x00two" * 50)
+    raw = rcs.stream.getvalue()
+    value = raw[raw.index(b"delta @") + 7 : raw.index(b"@;\nhash @")]
+    patch = bytearray(codec.decode_binary(value))
+    patch[start : start + len(damage)] = damage
+    broken = SimpleRCS(raw.replace(value, codec.encode_binary(bytes(patch))))
+
+    assert broken.verify() is False
+    with pytest.raises(SimpleRCSCorruptionError):
+        broken.checkout("1.0")
