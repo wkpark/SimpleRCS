@@ -72,7 +72,8 @@ def main():
         author = entry.get("author") or "?"
         # Dates are ISO strings; trim sub-second precision for display
         date = (entry.get("date") or "")[:19]
-        print(f"{ver:<{ver_w}} ({author:<{author_w}} {date}) {lineno:>{num_w}}: {one_line(entry['line'])}")
+        line = one_line(entry["line"].removesuffix("\r"))
+        print(f"{ver:<{ver_w}} ({author:<{author_w}} {date}) {lineno:>{num_w}}: {line}")
 
 
 if __name__ == "__main__":

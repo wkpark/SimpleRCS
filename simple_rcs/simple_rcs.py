@@ -1776,7 +1776,7 @@ class SimpleRCS:
             # coining "1.0" could collide with an existing version elsewhere
             # in the history, making later checkout("1.0") ambiguous.
             raise SimpleRCSCorruptionError(
-                f"Cannot commit: HEAD version string '{last_ver_str}' is malformed"
+                f"Cannot commit: HEAD version string {last_ver_str!r} is malformed"
             ) from e
 
         new_block_data = {"ver": new_ver, "date": now, "author": author, "log": log, "text": content}
@@ -1890,7 +1890,7 @@ class SimpleRCS:
                         curr_content = self._apply_reverse_delta(curr_content, delta)
                 except ValueError as e:
                     raise SimpleRCSCorruptionError(
-                        f"Cannot reconstruct version '{prev_block.get('ver')}': "
+                        f"Cannot reconstruct version {prev_block.get('ver')!r}: "
                         f"delta data is corrupted ({e})"
                     ) from e
 
@@ -2204,7 +2204,7 @@ class SimpleRCS:
 
         if calculated_hash != stored_hash:
             logger.error(
-                f"Error: HEAD hash mismatch. Stored: {stored_hash},"
+                f"Error: HEAD hash mismatch. Stored: {stored_hash!r}, "
                 f"Calculated: {calculated_hash}. Cannot sign corrupted block."
             )
             return False
@@ -2417,7 +2417,7 @@ class SimpleRCS:
                 logger.error(f"Hash mismatch at version {curr_block.get('ver')!r}")
                 return False
             else:
-                logger.info(f"Verify Pass: Ver {curr_block.get('ver')!r} Hash {stored_hash!r}")
+                logger.debug(f"Verify Pass: Ver {curr_block.get('ver')!r} Hash {stored_hash!r}")
 
             # 2. Verify Signatures (if callbacks provided)
             signatures = curr_block.get("signatures", [])
