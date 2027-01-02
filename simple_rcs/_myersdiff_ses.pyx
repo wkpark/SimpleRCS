@@ -67,6 +67,10 @@ cdef class MyersSequenceMatcher:
         cdef list ses_results = []
         cdef list si_ref = [0]
 
+        # Past this, the int arithmetic in _diff() and _setv() would wrap, and nothing checks the index.
+        if len(self.a) + len(self.b) > 1 << 28:
+            raise OverflowError("too many lines to compare")
+
         self._diff(
             self.a, 0, len(self.a),
             self.b, 0, len(self.b),
@@ -237,7 +241,7 @@ cdef class MyersSequenceMatcher:
         cdef int fwd_bound = 4 * n_plus_m
         cdef int rev_bound = 6 * larger
         cdef int buf_size = (fwd_bound if fwd_bound >= rev_bound else rev_bound) + 10
-        cdef array.array buf_arr = pyarray.array('i', b'\x00' * (buf_size * 4))
+        cdef array.array buf_arr = pyarray.array('i', b'\x00\x00\x00\x00' * buf_size)
         cdef int[:] buf = buf_arr
         cdef int x, x_n, x_m, d, suffix_len
 
